@@ -1,8 +1,17 @@
 // @vitest-environment node
 import { constants } from "node:fs";
-import { access, chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import {
+  access,
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   __resetRunnableBinaries,
@@ -60,9 +69,13 @@ describe("binaryPath", () => {
 
 describe("runnableBinary", () => {
   let dir: string | undefined;
+  const copies: string[] = [];
   afterEach(async () => {
     __resetRunnableBinaries();
     if (dir) await rm(dir, { recursive: true, force: true });
+    for (const copy of copies.splice(0)) {
+      await rm(copy, { recursive: true, force: true });
+    }
   });
 
   it("names the missing file and the fix", async () => {
@@ -91,8 +104,64 @@ describe("runnableBinary", () => {
     await writeFile(file, "#!/bin/sh\n");
     await chmod(file, 0o644);
     const runnable = await runnableBinary("ffprobe", { FFPROBE_BIN: file });
+    copies.push(dirname(runnable));
     expect(runnable).not.toBe(file);
     await expect(access(runnable, constants.X_OK)).resolves.toBeUndefined();
+  });
+
+  describe("the executable copy", () => {
+    async function nonExecutableSource(body: string) {
+      dir = await mkdtemp(join(tmpdir(), "koos-bin-"));
+      const file = join(dir, "ffprobe");
+      await writeFile(file, body);
+      await chmod(file, 0o644);
+      return file;
+    }
+
+    it("never runs a file planted at the old shared path", async () => {
+      const body = "#!/bin/sh\necho ours\n";
+      const file = await nonExecutableSource(body);
+      const shared = join(tmpdir(), "koos-video-bin");
+      await mkdir(shared, { recursive: true });
+      const planted = join(shared, `ffprobe-${Buffer.byteLength(body)}`);
+      await writeFile(planted, "#!/bin/sh\necho attacker\n");
+      await chmod(planted, 0o755);
+      try {
+        const runnable = await runnableBinary("ffprobe", { FFPROBE_BIN: file });
+        copies.push(dirname(runnable));
+        expect(dirname(runnable)).not.toBe(shared);
+        expect(await readFile(runnable, "utf8")).toBe(body);
+      } finally {
+        await rm(planted, { force: true });
+      }
+    });
+
+    it("lives in a fresh directory only this user can open", async () => {
+      const file = await nonExecutableSource("#!/bin/sh\n");
+      const runnable = await runnableBinary("ffprobe", { FFPROBE_BIN: file });
+      copies.push(dirname(runnable));
+      const folder = await lstat(dirname(runnable));
+      expect(folder.isSymbolicLink()).toBe(false);
+      expect(folder.uid).toBe(process.getuid?.());
+      expect(folder.mode & 0o077).toBe(0);
+      expect((await lstat(runnable)).mode & 0o077).toBe(0);
+    });
+
+    it("gets a new, unguessable directory each time it is made", async () => {
+      const file = await nonExecutableSource("#!/bin/sh\n");
+      const first = await runnableBinary("ffprobe", { FFPROBE_BIN: file });
+      __resetRunnableBinaries();
+      const second = await runnableBinary("ffprobe", { FFPROBE_BIN: file });
+      copies.push(dirname(first), dirname(second));
+      expect(dirname(first)).not.toBe(dirname(second));
+    });
+
+    it("refuses an empty file rather than run it", async () => {
+      const file = await nonExecutableSource("");
+      await expect(
+        runnableBinary("ffprobe", { FFPROBE_BIN: file }),
+      ).rejects.toThrow(MissingBinaryError);
+    });
   });
 });
 

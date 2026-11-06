@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, chmod, copyFile, mkdir, stat } from "node:fs/promises";
+import { access, chmod, copyFile, mkdtemp, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -116,15 +116,18 @@ async function makeRunnable(name, path) {
   } catch {
     throw new MissingBinaryError(name, path);
   }
+  if (size === 0) throw new MissingBinaryError(name, path);
   try {
     await access(path, constants.X_OK);
     return path;
   } catch {
-    const dir = join(tmpdir(), "koos-video-bin");
-    await mkdir(dir, { recursive: true });
-    const copy = join(dir, `${name}-${size}`);
-    await copyFile(path, copy);
-    await chmod(copy, 0o755);
+    /* A fixed name under the shared temp dir could be pre-planted or
+       symlinked by another local user, and we would then execute their
+       file. mkdtemp gives a fresh 0700 directory only this user can write. */
+    const dir = await mkdtemp(join(tmpdir(), "koos-video-bin-"));
+    const copy = join(dir, executableName(name, process.platform));
+    await copyFile(path, copy, constants.COPYFILE_EXCL);
+    await chmod(copy, 0o700);
     return copy;
   }
 }
