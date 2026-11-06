@@ -17,6 +17,7 @@ import {
 } from "@/lib/db/queries";
 import { serializeGeneration } from "@/lib/design/serialize";
 import { resolveOnboardingRoute } from "@/lib/onboarding-route";
+import { BrandVideos } from "./brand-videos";
 import { GeneratedDesigns } from "./generated-designs";
 import { LogoVariations } from "./logo-variations";
 
@@ -417,6 +418,7 @@ export default async function BrandProfilePage() {
       )}
 
       <GeneratedDesigns brandId={brand.id} generations={generations} />
+      <BrandVideos brandId={brand.id} />
     </div>
   );
 }

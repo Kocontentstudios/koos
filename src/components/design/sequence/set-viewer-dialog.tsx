@@ -12,6 +12,7 @@ import {
 import { useMultiFrameOffered } from "@/components/design/directions/multi-frame-context";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
+import { TurnIntoVideo } from "@/components/video/turn-into-video";
 import { cn } from "@/lib/utils";
 import { setHeading } from "./set-heading";
 import type { DesignSet } from "./set-model";
@@ -97,7 +98,9 @@ export function SetViewerDialog({
                   });
                 }}
               />
-              <DialogFooter className="mt-4 max-sm:rounded-b-none max-sm:pb-10">
+              <DialogFooter className="mt-4 max-sm:flex-col max-sm:rounded-b-none max-sm:pb-10 sm:items-start">
+                {/* Renders nothing with FEATURE_KO_VIDEO off. */}
+                <TurnIntoVideo set={shown} />
                 <Button
                   type="button"
                   onClick={() => onClose(changed.current || busy)}

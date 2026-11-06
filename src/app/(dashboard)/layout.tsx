@@ -2,6 +2,7 @@ import { PostHogIdentify } from "@/components/analytics/posthog-identify";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { GenerationWatcher } from "@/components/layout/generation-watcher";
 import { VerifyEmailBanner } from "@/components/layout/verify-email-banner";
+import { KoVideoFlagProvider } from "@/components/video/flag-provider";
 import { requireOpenWorkspace } from "@/lib/auth/require-open-workspace";
 import { getWorkspacesForUser } from "@/lib/db/queries";
 
@@ -25,26 +26,30 @@ export default async function DashboardLayout({
     avatarUrl: dbUser.avatarUrl,
   };
 
+  /* Video jobs move on only while something polls them, so their poller
+     sits above every dashboard page rather than inside the studio. */
   return (
-    <DashboardShell
-      user={user}
-      workspace={{
-        id: workspace.id,
-        name: workspace.name,
-        logoUrl: workspace.logoUrl,
-        role,
-      }}
-      memberships={memberships.map((m) => ({
-        id: m.workspace.id,
-        name: m.workspace.name,
-        logoUrl: m.workspace.logoUrl,
-        role: m.role,
-      }))}
-    >
-      <PostHogIdentify userId={dbUser.id} />
-      <GenerationWatcher />
-      {!dbUser.emailVerifiedAt && <VerifyEmailBanner />}
-      {children}
-    </DashboardShell>
+    <KoVideoFlagProvider>
+      <DashboardShell
+        user={user}
+        workspace={{
+          id: workspace.id,
+          name: workspace.name,
+          logoUrl: workspace.logoUrl,
+          role,
+        }}
+        memberships={memberships.map((m) => ({
+          id: m.workspace.id,
+          name: m.workspace.name,
+          logoUrl: m.workspace.logoUrl,
+          role: m.role,
+        }))}
+      >
+        <PostHogIdentify userId={dbUser.id} />
+        <GenerationWatcher />
+        {!dbUser.emailVerifiedAt && <VerifyEmailBanner />}
+        {children}
+      </DashboardShell>
+    </KoVideoFlagProvider>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { Wand2 } from "lucide-react";
+import { Clapperboard, Wand2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useMemo, useState } from "react";
@@ -25,6 +25,10 @@ import {
 import { useDesignGeneration } from "@/components/design/use-design-generation";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { useKoVideo } from "@/components/video/flag-context";
+import { MakeVideoDialog } from "@/components/video/make-video-dialog";
+import { TurnIntoVideo } from "@/components/video/turn-into-video";
+import { VideoGallery } from "@/components/video/video-gallery";
 import { SUPPORTED_ASPECT_RATIOS } from "@/lib/ai/image/types";
 import { primaryDesignType } from "@/lib/design/attachments";
 import type { ContextOption } from "@/lib/design/context-search";
@@ -38,6 +42,13 @@ const RATIO_LABELS: Record<string, string> = {
   "9:16": "Story",
   "16:9": "Landscape",
 };
+
+/* A product video reads one brief; the first one attached is the one the
+   owner put there for this. */
+function briefOf(context: ContextOption[]) {
+  const brief = context.find((option) => option.type === "brief");
+  return brief ? { id: brief.id, label: brief.label } : null;
+}
 
 interface DesignStudioClientProps {
   brandId: string | null;
@@ -68,6 +79,11 @@ export function DesignStudioClient({
      that DID succeed missing from the grid. */
   const [ranThisSession, setRanThisSession] = useState(false);
   const design = useDesignGeneration();
+  const video = useKoVideo().enabled;
+  /* Open with no id is a new video; with one, that video's wait or result. */
+  const [videoDialog, setVideoDialog] = useState<{
+    follow: string | null;
+  } | null>(null);
 
   const history = useMemo(
     () =>
@@ -78,6 +94,22 @@ export function DesignStudioClient({
   );
   const multiFrame = useMultiFrameOffered();
   const watch = useSetWatch(brandId, history, { listServerJobs: multiFrame });
+
+  /* Flag off, the button is exactly what it was; on, it shares a row with
+     "Make a video" and grows with it on a phone. */
+  function generateButton(className?: string) {
+    return (
+      <Button
+        onClick={handleGenerate}
+        loading={design.pending}
+        loadingText="Generating…"
+        className={className}
+      >
+        <Wand2 className="size-4" />
+        Generate Design
+      </Button>
+    );
+  }
 
   /* Nothing is generated yet: the image choice comes first, and the run starts
      from inside the dialog once the user has picked one. */
@@ -176,16 +208,32 @@ export function DesignStudioClient({
               </button>
             ))}
           </div>
-          <Button
-            onClick={handleGenerate}
-            loading={design.pending}
-            loadingText="Generating…"
-          >
-            <Wand2 className="size-4" />
-            Generate Design
-          </Button>
+          {video ? (
+            <div className="flex flex-wrap gap-2 max-sm:w-full">
+              <Button
+                variant="secondary"
+                onClick={() => setVideoDialog({ follow: null })}
+                className="max-sm:h-11 max-sm:flex-1"
+              >
+                <Clapperboard className="size-4" />
+                Make a video
+              </Button>
+              {generateButton("max-sm:h-11 max-sm:flex-1")}
+            </div>
+          ) : (
+            generateButton()
+          )}
         </div>
       </section>
+
+      {video ? (
+        <VideoGallery
+          brandId={brandId}
+          onMakeVideo={() => setVideoDialog({ follow: null })}
+          onFollow={(videoId) => setVideoDialog({ follow: videoId })}
+          onTryAgain={() => setVideoDialog({ follow: null })}
+        />
+      ) : null}
 
       <section>
         <h2 className="mb-3 font-display text-[18px] font-bold text-foreground">
@@ -208,6 +256,11 @@ export function DesignStudioClient({
                   set={item.set}
                   canRetry={multiFrame}
                   onOpen={(set) => setViewingSetId(set.setId)}
+                  footer={
+                    video ? (
+                      <TurnIntoVideo set={item.set} variant="card" />
+                    ) : null
+                  }
                 />
               ) : (
                 <DesignCard
@@ -248,6 +301,19 @@ export function DesignStudioClient({
         }}
         design={design}
       />
+
+      {video ? (
+        <MakeVideoDialog
+          brandId={brandId}
+          open={videoDialog !== null}
+          onOpenChange={(next) => {
+            if (!next) setVideoDialog(null);
+          }}
+          follow={videoDialog?.follow ?? null}
+          initialPrompt={prompt.trim()}
+          brief={briefOf(context)}
+        />
+      ) : null}
 
       <SetViewerDialog
         set={viewingSet}
