@@ -1,7 +1,7 @@
 "use client";
 
 import { Clapperboard, FileText, TriangleAlert, X } from "lucide-react";
-import { type Ref, useId } from "react";
+import { type Ref, useEffect, useId, useRef } from "react";
 import {
   FlowDescription,
   FlowTitle,
@@ -126,6 +126,14 @@ export function submitBlocker(
   return null;
 }
 
+export const REVEAL_FOOTER: ScrollIntoViewOptions = { block: "nearest" };
+
+/** Scrolls the dialog just far enough that the refusal and the button it
+ *  explains are both on screen, however tall the form above them is. */
+export function revealFooter(footer: HTMLElement | null) {
+  footer?.scrollIntoView?.(REVEAL_FOOTER);
+}
+
 function ComposeStep(props: MakeVideoViewProps) {
   const promptId = useId();
   const hintId = useId();
@@ -146,6 +154,17 @@ function ComposeStep(props: MakeVideoViewProps) {
     quotaResetsAt !== null
       ? quotaExceededLine(monthlyLimit, quotaResetsAt)
       : null;
+  const footerRef = useRef<HTMLDivElement>(null);
+  const rateLimited = rateLimitSeconds !== null;
+  const refusal = startError ?? quotaLine ?? (rateLimited ? "rate" : null);
+  /* Only a refusal that arrives while the form is open: one already in
+     force when it opens must not scroll the owner past the form's top. */
+  const shownRefusal = useRef(refusal);
+  useEffect(() => {
+    if (refusal && refusal !== shownRefusal.current)
+      revealFooter(footerRef.current);
+    shownRefusal.current = refusal;
+  }, [refusal]);
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -238,69 +257,79 @@ function ComposeStep(props: MakeVideoViewProps) {
         onRetry={props.onRetryContacts}
       />
 
-      <div className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 flex-col gap-1">
-          {quotaLine ? (
-            <p
-              className="text-[13px] font-semibold text-foreground"
-              data-quota-line
-            >
-              {quotaLine}
-            </p>
-          ) : (
-            <p className="text-[13px] text-foreground" data-cost-line>
-              {costLine(monthlyLimit, remaining)}
-            </p>
-          )}
-          {rateLimitSeconds !== null && !quotaLine ? (
-            /* Only the reason is a live region: the countdown beside it
+      <div
+        ref={footerRef}
+        className="flex flex-col gap-3 border-t pt-4"
+        data-compose-footer
+      >
+        {/* Above the button, never under it: the owner is looking at the
+            button they just pressed, and a line below it lands past the
+            fold of the dialog's scroll on every screen size. */}
+        {startError ? (
+          <p
+            role="alert"
+            className="flex items-start gap-1.5 rounded-lg border-l-[3px] bg-[var(--status-error-bg)] px-4 py-3 text-[13px] text-foreground"
+            style={{ borderLeftColor: "var(--status-error-fg)" }}
+            data-start-error
+          >
+            <TriangleAlert
+              aria-hidden="true"
+              className="mt-0.5 size-4 shrink-0 text-[var(--status-error-fg)]"
+            />
+            {startError}
+          </p>
+        ) : null}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 flex-col gap-1">
+            {quotaLine ? (
+              <p
+                className="text-[13px] font-semibold text-foreground"
+                data-quota-line
+              >
+                {quotaLine}
+              </p>
+            ) : (
+              <p className="text-[13px] text-foreground" data-cost-line>
+                {costLine(monthlyLimit, remaining)}
+              </p>
+            )}
+            {rateLimitSeconds !== null && !quotaLine ? (
+              /* Only the reason is a live region: the countdown beside it
                changes every few seconds and must not be re-announced. */
-            <p
-              className="text-[12px] font-semibold text-foreground"
-              data-rate-limit
-            >
-              <span role="alert">{rateLimitReason("product")}</span>{" "}
-              {rateLimitWhen(rateLimitSeconds)}
-            </p>
-          ) : null}
-          {blocker ? (
-            <p
-              className="text-[12px] text-[var(--text-secondary)]"
-              data-blocker
-            >
-              {blocker}
-            </p>
-          ) : null}
+              <p
+                className="text-[12px] font-semibold text-foreground"
+                data-rate-limit
+              >
+                <span role="alert">{rateLimitReason("product")}</span>{" "}
+                {rateLimitWhen(rateLimitSeconds)}
+              </p>
+            ) : null}
+            {blocker ? (
+              <p
+                className="text-[12px] text-[var(--text-secondary)]"
+                data-blocker
+              >
+                {blocker}
+              </p>
+            ) : null}
+          </div>
+          <Button
+            type="button"
+            onClick={props.onSubmit}
+            loading={submitting}
+            loadingText="Starting…"
+            disabled={
+              blocker !== null ||
+              quotaLine !== null ||
+              rateLimitSeconds !== null
+            }
+            className="max-sm:h-11 max-sm:w-full sm:px-4"
+          >
+            <Clapperboard aria-hidden="true" />
+            Make video
+          </Button>
         </div>
-        <Button
-          type="button"
-          onClick={props.onSubmit}
-          loading={submitting}
-          loadingText="Starting…"
-          disabled={
-            blocker !== null || quotaLine !== null || rateLimitSeconds !== null
-          }
-          className="max-sm:h-11 max-sm:w-full sm:px-4"
-        >
-          <Clapperboard aria-hidden="true" />
-          Make video
-        </Button>
       </div>
-
-      {startError ? (
-        <p
-          role="alert"
-          className="flex items-start gap-1.5 rounded-lg border-l-[3px] bg-[var(--status-error-bg)] px-4 py-3 text-[13px] text-foreground"
-          style={{ borderLeftColor: "var(--status-error-fg)" }}
-          data-start-error
-        >
-          <TriangleAlert
-            aria-hidden="true"
-            className="mt-0.5 size-4 shrink-0 text-[var(--status-error-fg)]"
-          />
-          {startError}
-        </p>
-      ) : null}
     </div>
   );
 }

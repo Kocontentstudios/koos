@@ -15,6 +15,8 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import {
   CLIP_BUDGET,
+  CLIP_LEDGER_PATH,
+  clipLedgerPath,
   clipsLeft,
   countLedgerClips,
   LedgerLockTimeoutError,
@@ -366,5 +368,17 @@ describe("clip ledger", () => {
     const leaked = [...spawnedWriters].map((c) => c.pid);
     killWriters();
     expect(leaked, "race writers outlived the suite").toEqual([]);
+  });
+});
+
+/* Integration round 1 M4: the path was hardcoded under /tmp, which a
+   session restart wipes, and only the probe read VIDEO_CLIP_LEDGER. */
+describe("clipLedgerPath", () => {
+  it("is VIDEO_CLIP_LEDGER when set, the contract's default otherwise", () => {
+    expect(
+      clipLedgerPath({ VIDEO_CLIP_LEDGER: "/keep/clip-ledger.jsonl" }),
+    ).toBe("/keep/clip-ledger.jsonl");
+    expect(clipLedgerPath({ VIDEO_CLIP_LEDGER: "  " })).toBe(CLIP_LEDGER_PATH);
+    expect(clipLedgerPath({})).toBe(CLIP_LEDGER_PATH);
   });
 });

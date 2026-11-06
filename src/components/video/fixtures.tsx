@@ -33,6 +33,7 @@ export function videoRow(
     briefId: null,
     setId: null,
     error: null,
+    jobId: null,
     createdAt: "2026-11-04T10:00:00.000Z",
     ...overrides,
   };

@@ -38,6 +38,7 @@ What each unit provides to the others:
   - `GET /api/video/brand-contacts?brandId=` returns `VideoBrandContactsBody`: the profile's website and the social profile and wa.me links among its helpful links, for the form to prefill from. A post, reel, share or video link, a link labelled as someone else's, and a number or handle written in prose are never offered. See `src/lib/video/plan/README.md`.
 - **V4** shows the end card as two lines wherever it previews it: the CTA, and the owner's contact under it (or no second line). It never says the contact sits beside the CTA.
 - **V4** reads only `SerializedVideo`, `VideoProgress`, the route bodies and the error bodies.
+- `SerializedVideo.jobId` is the in-flight job carrying a pending row, and null once the row settles. Every gallery polls it through `GET /api/jobs/[id]`, so a clip started on another device, by a teammate, or in a tab since closed still moves on (integration round 1 B2). The jobs route lets any member who can manage the brand poll a `video_render` job; every other kind stays its starter's. With the flag off a video job answers 404.
 
 ## Job stages and poll transitions
 
@@ -66,6 +67,10 @@ composing  crop (1:1) → overlay → ffmpeg → ffprobe check → fidelity → 
            a probe outside H4/H5 or an ffmpeg error → fail compose
            a fidelity refusal → fail fidelity
 slideshow  starts in composing. It needs no model call, no quota unit and no provider.
+           Between holds the outgoing frame fades down into the set's
+           background (the hook's edge colour) and only then does the next
+           fade up: half of slideshowCrossfadeS each, eased, never two
+           frames on screen at once.
 ```
 
 When a job ends, either way:
@@ -138,6 +143,8 @@ The routes return these statuses:
 
 The live paid clip budget for all of PR 2 is 25 clips.
 
-- Before any live submit, count the lines in `/tmp/feat-video/clip-ledger.jsonl`. Do not submit if the count is 25 or more.
+- The ledger is `VIDEO_CLIP_LEDGER` when set, else `/tmp/feat-video/clip-ledger.jsonl` (`clipLedgerPath()` in `src/lib/ai/video/ledger.ts`). `/tmp` is wiped when a session restarts, so a run sets `VIDEO_CLIP_LEDGER` to a path that survives.
+- Before any live submit, count the clips in the ledger. Do not submit if the count is 25 or more.
 - Each submit appends one line: `{at, agent, provider, model, aspect, seconds, purpose, operationId}`.
+- The app's own submit does this too. With `VIDEO_CLIP_LEDGER` set, the job reserves a line before the provider call (agent `koos-app`, purpose `app job <jobId>`), settles it with the operation id, and past the budget sends nothing and fails as `transient`. Unset (production), it keeps no ledger.
 - Gate tests never call a provider.

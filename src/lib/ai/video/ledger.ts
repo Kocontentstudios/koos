@@ -19,6 +19,16 @@ import { dirname } from "node:path";
 export const CLIP_BUDGET = 25;
 export const CLIP_LEDGER_PATH = "/tmp/feat-video/clip-ledger.jsonl";
 
+/** Where the ledger is for this process: VIDEO_CLIP_LEDGER when set, so a
+ *  run can keep it somewhere a session restart does not wipe (/tmp is), and
+ *  every reader and writer, the app's own submit included, agree on it
+ *  (integration round 1 M4). */
+export function clipLedgerPath(
+  env: Record<string, string | undefined> = process.env,
+): string {
+  return env.VIDEO_CLIP_LEDGER?.trim() || CLIP_LEDGER_PATH;
+}
+
 /**
  * The ledger is append-only, because several agents write it at once: a
  * rewrite of the file (read, change a line, rename) drops whatever another
@@ -129,19 +139,19 @@ function clipLines(lines: string[]): { id: string | null; index: number }[] {
   return clips;
 }
 
-export function countLedgerClips(path = CLIP_LEDGER_PATH): number {
+export function countLedgerClips(path = clipLedgerPath()): number {
   return clipLines(ledgerLines(path)).length;
 }
 
 export function clipsLeft(
-  path = CLIP_LEDGER_PATH,
+  path = clipLedgerPath(),
   budget = CLIP_BUDGET,
 ): number {
   return Math.max(0, budget - countLedgerClips(path));
 }
 
 /** Each clip once, with its operation id when a settle line names it. */
-export function readLedgerClips(path = CLIP_LEDGER_PATH): LedgerClip[] {
+export function readLedgerClips(path = clipLedgerPath()): LedgerClip[] {
   const lines = ledgerLines(path);
   const settled = new Map<string, string>();
   for (const record of lines.map(parseLine)) {
@@ -241,7 +251,7 @@ function tryLock(lockPath: string): boolean {
  *  never blocks the budget for everyone else. */
 export function withLedgerLock<T>(
   fn: () => T,
-  { path = CLIP_LEDGER_PATH, lockWaitMs = DEFAULT_LOCK_WAIT_MS } = {},
+  { path = clipLedgerPath(), lockWaitMs = DEFAULT_LOCK_WAIT_MS } = {},
 ): T {
   mkdirSync(dirname(path), { recursive: true });
   const lockPath = `${path}.lock`;
@@ -317,7 +327,7 @@ export function appendReservation(
 export function reserveClip(
   details: ClipDetails,
   {
-    path = CLIP_LEDGER_PATH,
+    path = clipLedgerPath(),
     budget = CLIP_BUDGET,
     lockWaitMs,
   }: LedgerOptions = {},
@@ -333,7 +343,7 @@ export function reserveClip(
 export function settleClip(
   reservation: Pick<ClipReservation, "id">,
   operationId: string,
-  { path = CLIP_LEDGER_PATH, lockWaitMs }: LedgerOptions = {},
+  { path = clipLedgerPath(), lockWaitMs }: LedgerOptions = {},
 ): void {
   withLedgerLock(
     () =>

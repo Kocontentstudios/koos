@@ -195,6 +195,32 @@ export async function listVideoGenerationsForBrand(
 }
 
 /**
+ * The in-flight job carrying each of a brand's pending rows, by row id.
+ * Brand-scoped, so another brand's row id reads nothing.
+ */
+export async function inFlightVideoJobIds(
+  brandId: string,
+  videoIds: string[],
+): Promise<Map<string, string>> {
+  if (videoIds.length === 0) return new Map();
+  const found = await db
+    .select({ videoId: videoGenerations.id, jobId: generationJobs.id })
+    .from(videoGenerations)
+    .innerJoin(generationJobs, jobOfRow)
+    .where(
+      and(
+        eq(videoGenerations.brandId, brandId),
+        eq(generationJobs.brandId, brandId),
+        inArray(videoGenerations.id, videoIds),
+        eq(videoGenerations.status, "pending"),
+        eq(generationJobs.kind, "video_render"),
+        inArray(generationJobs.status, [...IN_FLIGHT]),
+      ),
+    );
+  return new Map(found.map((r) => [r.videoId, r.jobId]));
+}
+
+/**
  * Fails, atomically, a workspace's video jobs silent since `silentBefore`:
  * nobody polled them on, so nothing will move them forward. Only the caller
  * that fails a job gets it back, so its row is settled once.

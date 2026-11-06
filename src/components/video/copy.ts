@@ -181,13 +181,16 @@ export function elapsedLabel(ms: number): string {
   return `${minutes}:${seconds}`;
 }
 
+/** Whole seconds down, as the browser's own player counts them, so the card
+ *  and the controls never disagree (a 12.8s slideshow is 0:12 on both). The
+ *  small allowance keeps an 8s clip that probes at 7.98s at 0:08. */
 export function durationLabel(seconds: number | null): string | null {
   if (seconds === null || !Number.isFinite(seconds)) return null;
-  return elapsedLabel(Math.round(seconds) * 1000);
+  return elapsedLabel(Math.floor(seconds + 0.05) * 1000);
 }
 
-/** A slideshow's length before it is made: each frame's hold, less the
- *  overlap of every crossfade (rubric W4's holds, from the contract). */
+/** A slideshow's length before it is made: each frame's hold, plus one
+ *  transition between each pair (rubric W4's holds, from the contract). */
 export function slideshowSeconds(
   roles: readonly ("hook" | "body" | "cta")[],
 ): number {
@@ -196,5 +199,17 @@ export function slideshowSeconds(
     (sum, role) => sum + VIDEO_LIMITS.slideshowHoldS[role],
     0,
   );
-  return holds - VIDEO_LIMITS.slideshowCrossfadeS * (roles.length - 1);
+  return holds + VIDEO_LIMITS.slideshowCrossfadeS * (roles.length - 1);
+}
+
+/* VIDEO_FAILURE_COPY.compose talks about adding the brand to a filmed clip.
+   A slideshow has no clip: its compose failure is the slides not joining up
+   (integration round 1 L7). Every other line reads true of both. */
+export const SLIDESHOW_COMPOSE_FAILURE =
+  "We could not put your slides together into a video. This is on our side. Nothing was charged. Please try again.";
+
+export function failureLineFor(kind: VideoKind, error: string): string {
+  return kind === "slideshow" && error === VIDEO_FAILURE_COPY.compose
+    ? SLIDESHOW_COMPOSE_FAILURE
+    : error;
 }

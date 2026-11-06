@@ -36,6 +36,7 @@ function specOf(row: VideoGenerationRow): Partial<VideoGenerationSpec> {
 export async function serializeVideo(
   row: VideoGenerationRow,
   sign: SignRead,
+  inFlightJobId: string | null = null,
 ): Promise<SerializedVideo> {
   const spec = specOf(row);
   const ready = row.status === "succeeded";
@@ -73,6 +74,7 @@ export async function serializeVideo(
     briefId: row.briefId,
     setId: row.setId,
     error: ownerError(row),
+    jobId: row.status === "pending" ? inFlightJobId : null,
     createdAt: row.createdAt.toISOString(),
   };
 }

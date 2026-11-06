@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveVideoProviders } from "@/lib/ai/video";
+import { CLIP_BUDGET, reserveClip, settleClip } from "@/lib/ai/video/ledger";
 import type { VideoAdapter, VideoEnv } from "@/lib/ai/video/types";
 import {
   getDesignSet,
@@ -29,7 +30,12 @@ import { DesignImageError, loadDesignImage } from "@/lib/uploads/design-image";
 import { koVideoEnabled } from "@/lib/video/flag";
 import { endCardFitsFor } from "@/lib/video/plan/end-card-fit";
 import { planVideo } from "@/lib/video/plan/plan";
-import type { SlideshowSource, VideoComposer, VideoJobDeps } from "./deps";
+import type {
+  ClipLedger,
+  SlideshowSource,
+  VideoComposer,
+  VideoJobDeps,
+} from "./deps";
 import { VideoJobFailure } from "./failure";
 import { judgeFrameAgainstPhoto } from "./fidelity-judge";
 import { MAX_CLIP_BYTES } from "./run";
@@ -108,11 +114,34 @@ export async function slideshowSourceFor(
    that, never a reason to buffer an arbitrary object. */
 const MAX_STORED_BYTES = MAX_CLIP_BYTES;
 
+/* Kept only where VIDEO_CLIP_LEDGER names one: a builder's or critic's run
+   against live providers, where a submit missing from the ledger is a
+   blocking finding. Production keeps none. */
+export function clipLedgerFromEnv(
+  env: Record<string, string | undefined> = process.env,
+): ClipLedger | null {
+  const path = env.VIDEO_CLIP_LEDGER?.trim();
+  if (!path) return null;
+  return {
+    reserve: (details) => {
+      const reserved = reserveClip(
+        { ...details, at: new Date().toISOString(), agent: "koos-app" },
+        { path },
+      );
+      return reserved.ok
+        ? { ok: true, id: reserved.reservation.id }
+        : { ok: false, used: reserved.used, budget: CLIP_BUDGET };
+    },
+    settle: (id, operationId) => settleClip({ id }, operationId, { path }),
+  };
+}
+
 export function productionVideoJobDeps(): VideoJobDeps {
   return {
     now: Date.now,
     enabled: () => koVideoEnabled(),
     adapters: () => resolveConfiguredVideoAdapters(),
+    clipLedger: clipLedgerFromEnv(),
     composer: loadVideoComposer,
     db: {
       updateJob: async (id, patch) => {

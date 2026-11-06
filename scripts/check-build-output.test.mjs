@@ -2,11 +2,12 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   bundledRuntimeFiles,
   COMPOSE_ROUTES,
   checkBuildOutput,
+  checkTraceScope,
   checkVideoBinaries,
   videoBinaryFiles,
 } from "./check-build-output.mjs";
@@ -243,10 +244,97 @@ describe("next.config.ts", () => {
     );
   });
 
+  /* Integration round 1 M2: every <video> load logged a violation, and the
+     planned switch to enforcing would have broken every player. */
+  it("lets the video player load from the R2 hosts its URLs are signed for", async () => {
+    vi.resetModules();
+    vi.stubEnv("R2_ACCOUNT_ID", "acct");
+    vi.stubEnv("R2_BUCKET", "koos");
+    vi.stubEnv("R2_PUBLIC_BASE_URL", "https://media.koos.example");
+    try {
+      const { default: config } = await import("../next.config.ts");
+      const [{ headers }] = await config.headers();
+      const csp = headers.find(
+        (h) => h.key === "Content-Security-Policy-Report-Only",
+      ).value;
+      const media = csp
+        .split("; ")
+        .find((d) => d.startsWith("media-src "))
+        ?.split(" ");
+      expect(media).toEqual([
+        "media-src",
+        "'self'",
+        "blob:",
+        "https://koos.acct.r2.cloudflarestorage.com",
+        "https://media.koos.example",
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
   it("names the files the check looks for", () => {
     expect(videoBinaryFiles("linux", "x64").map((b) => b.file)).toEqual([
       "node_modules/ffmpeg-static/ffmpeg",
       "node_modules/@ffprobe-installer/linux-x64/ffprobe",
     ]);
+  });
+});
+
+/* Integration round 1 M1: binaries.mjs made Turbopack trace the whole
+   project into the compose routes, and this check passed it. */
+describe("checkTraceScope", () => {
+  let dir;
+  afterEach(async () => {
+    if (dir) await rm(dir, { recursive: true, force: true });
+  });
+
+  async function buildWith(traces) {
+    dir = await mkdtemp(path.join(tmpdir(), "koos-trace-check-"));
+    const serverDir = path.join(dir, ".next", "server");
+    for (const [route, files] of Object.entries(traces)) {
+      const nft = path.join(serverDir, "app", route, "route.js.nft.json");
+      await mkdir(path.dirname(nft), { recursive: true });
+      const fromNft = path.relative(path.dirname(nft), dir);
+      await writeFile(
+        nft,
+        JSON.stringify({
+          version: 1,
+          files: files.map((f) => path.join(fromNft, f)),
+        }),
+      );
+    }
+    return serverDir;
+  }
+
+  it("fails a route that traced the whole project, naming the fix", async () => {
+    const serverDir = await buildWith({
+      "api/jobs/[id]": [
+        "node_modules/ffmpeg-static/ffmpeg",
+        "src/lib/video/job/run.test.ts",
+        "docs/KO_OS UI.Specification.md",
+        "CLAUDE.md",
+      ],
+    });
+    const result = await checkTraceScope(serverDir, { root: dir });
+    expect(result.ok).toBe(false);
+    expect(result.problems).toHaveLength(1);
+    expect(result.problems[0]).toMatch(/api\/jobs\/\[id\].*traces 3 file/);
+    expect(result.problems[0]).toMatch(/turbopackIgnore/);
+  });
+
+  it("passes routes that trace only what they run", async () => {
+    const serverDir = await buildWith({
+      "api/jobs/[id]": [
+        "node_modules/ffmpeg-static/ffmpeg",
+        "node_modules/@ffprobe-installer/linux-x64/ffprobe",
+      ],
+      "api/design/generate": ["src/lib/design/render/satori-worker.cjs"],
+    });
+    expect(await checkTraceScope(serverDir, { root: dir })).toEqual({
+      ok: true,
+      problems: [],
+    });
   });
 });

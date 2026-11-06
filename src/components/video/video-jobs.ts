@@ -75,11 +75,14 @@ function writeVideoJobs(jobs: StoredVideoJob[]) {
   }
 }
 
+/** `startedAt` is when the job began, if earlier than now: a job picked up
+ *  from the gallery keeps its real age, so its wait and its TTL are true. */
 export function rememberVideoJob(
   job: Omit<StoredVideoJob, "startedAt">,
   now = Date.now(),
+  startedAt = now,
 ): StoredVideoJob {
-  const stored = { ...job, startedAt: now };
+  const stored = { ...job, startedAt };
   writeVideoJobs([
     ...readVideoJobs(now).filter((j) => j.jobId !== job.jobId),
     stored,

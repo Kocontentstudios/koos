@@ -1,6 +1,9 @@
 import { getAuthUser } from "@/lib/auth/get-user";
 import { checkBrandAccess } from "@/lib/db/queries";
-import { listVideoGenerationsForBrand } from "@/lib/db/queries/video";
+import {
+  inFlightVideoJobIds,
+  listVideoGenerationsForBrand,
+} from "@/lib/db/queries/video";
 import { getSignedReadUrl } from "@/lib/storage";
 import { isUuid } from "@/lib/validation/uuid";
 import type { SerializedVideo, VideoErrorBody } from "@/lib/video/contract";
@@ -73,9 +76,13 @@ export async function GET(req: Request) {
     });
     if (changed > 0) rows = await listVideoGenerationsForBrand(brandId, query);
   }
+  const pendingIds = rows
+    .filter((r) => r.status === "pending")
+    .map((r) => r.id);
+  const jobIds = await inFlightVideoJobIds(brandId, pendingIds);
   const sign = (key: string, ttlS: number) => getSignedReadUrl(key, ttlS);
   const videos: SerializedVideo[] = await Promise.all(
-    rows.map((row) => serializeVideo(row, sign)),
+    rows.map((row) => serializeVideo(row, sign, jobIds.get(row.id) ?? null)),
   );
   return Response.json({ videos });
 }

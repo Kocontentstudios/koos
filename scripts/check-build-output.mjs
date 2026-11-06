@@ -186,18 +186,69 @@ export async function checkVideoBinaries(
   return { ok: problems.length === 0, problems };
 }
 
+/* A traced path that only a whole-project trace pulls in: Turbopack falls
+   back to tracing everything when it cannot resolve a filesystem path
+   (integration round 1 M1: binaries.mjs's join put 1419 src files, 624
+   tests, docs and CLAUDE.md into the video routes, 207MB of Vercel's 250MB).
+   No server function needs any of these at run time. */
+export const UNSHIPPABLE_TRACE = [
+  /^src\/.*\.(?:test|spec)\.[cm]?[jt]sx?$/,
+  /^src\/.*\.smoke\.test\./,
+  /^docs\//,
+  /^CLAUDE\.md$/,
+  /^\.env(?:\..*)?$/,
+];
+
+/** Paths in one route's trace, relative to the app root. */
+export function tracedFromRoot(nftFile, entries, root) {
+  return entries.map((entry) =>
+    path
+      .relative(root, path.resolve(path.dirname(nftFile), entry))
+      .split(path.sep)
+      .join("/"),
+  );
+}
+
+/** Every route's trace that reaches files no function should ship. */
+export async function checkTraceScope(
+  serverDir,
+  { root = process.cwd() } = {},
+) {
+  const problems = [];
+  const files = await listFiles(serverDir);
+  for (const file of files) {
+    if (!file.endsWith(".nft.json")) continue;
+    const nftFile = path.join(serverDir, file);
+    let entries;
+    try {
+      entries = JSON.parse(await readFile(nftFile, "utf8")).files ?? [];
+    } catch {
+      continue;
+    }
+    const strays = tracedFromRoot(nftFile, entries, root).filter((entry) =>
+      UNSHIPPABLE_TRACE.some((pattern) => pattern.test(entry)),
+    );
+    if (strays.length > 0)
+      problems.push(
+        `${file}: traces ${strays.length} file(s) no function needs (e.g. ${strays.slice(0, 3).join(", ")}). A filesystem path Turbopack cannot resolve made it trace the whole project; build the path with /* turbopackIgnore: true */ and list what ships in next.config.ts outputFileTracingIncludes.`,
+      );
+  }
+  return { ok: problems.length === 0, problems };
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const serverDir = path.resolve(process.argv[2] ?? ".next/server");
   const build = await checkBuildOutput(serverDir);
   const video = await checkVideoBinaries(serverDir);
-  const ok = build.ok && video.ok;
-  const problems = [...build.problems, ...video.problems];
+  const scope = await checkTraceScope(serverDir);
+  const ok = build.ok && video.ok && scope.ok;
+  const problems = [...build.problems, ...video.problems, ...scope.problems];
   if (!ok) {
     for (const problem of problems)
       console.error(`check-build-output: ${problem}`);
     process.exit(1);
   }
   console.log(
-    "check-build-output: no run-time file was bundled, no unresolved require, ffmpeg and ffprobe ship with every compose route",
+    "check-build-output: no run-time file was bundled, no unresolved require, ffmpeg and ffprobe ship with every compose route, no route traces the whole project",
   );
 }

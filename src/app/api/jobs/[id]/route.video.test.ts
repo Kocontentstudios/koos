@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /* KO video (PR 2): the poll route is the video job's resume driver (rubric
    H2). Calendar and set behaviour are pinned in their own files; this one
@@ -78,9 +78,67 @@ async function pollAndRunDeferred() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubEnv("FEATURE_KO_VIDEO", "1");
   getAuthUser.mockResolvedValue({ dbUser: { id: "u1" } });
   checkBrandAccess.mockResolvedValue({ ok: true, brand: { id: "b1" } });
   claimPausedGenerationJob.mockImplementation(async () => job());
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+/* Integration round 1 B2 and L3: who may poll a video job forward. */
+describe("who may poll a video job", () => {
+  it("lets a teammate who manages the brand drive it on", async () => {
+    getAuthUser.mockResolvedValue({ dbUser: { id: "teammate" } });
+    getGenerationJobById.mockResolvedValue(job());
+    const res = await pollAndRunDeferred();
+    expect(res.status).toBe(200);
+    expect(checkBrandAccess).toHaveBeenCalledWith(
+      "teammate",
+      "b1",
+      "manage_content",
+    );
+    expect(runVideoJobSlice).toHaveBeenCalledTimes(1);
+  });
+
+  it("is a 404 to someone who cannot manage the brand, and nothing runs", async () => {
+    getAuthUser.mockResolvedValue({ dbUser: { id: "stranger" } });
+    checkBrandAccess.mockResolvedValue({
+      ok: false,
+      error: "Brand not found",
+      status: 404,
+    });
+    getGenerationJobById.mockResolvedValue(job());
+    const res = await pollAndRunDeferred();
+    expect(res.status).toBe(404);
+    expect(claimPausedGenerationJob).not.toHaveBeenCalled();
+    expect(failVideoJobWith).not.toHaveBeenCalled();
+  });
+
+  it("keeps every other kind to its starter", async () => {
+    getAuthUser.mockResolvedValue({ dbUser: { id: "teammate" } });
+    getGenerationJobById.mockResolvedValue(
+      job({ kind: "calendar", input: {}, result: null }),
+    );
+    const res = await GET(req, params);
+    expect(res.status).toBe(404);
+    expect(checkBrandAccess).not.toHaveBeenCalled();
+  });
+
+  it("is a 404 with the flag off, so no freshly signed URL leaves", async () => {
+    vi.stubEnv("FEATURE_KO_VIDEO", "off");
+    getGenerationJobById.mockResolvedValue(
+      job({
+        status: "succeeded",
+        result: { kind: "video", videoId: VIDEO_ID },
+      }),
+    );
+    const res = await GET(req, params);
+    expect(res.status).toBe(404);
+    expect(freshVideoJobResult).not.toHaveBeenCalled();
+  });
 });
 
 describe("polling a video job", () => {

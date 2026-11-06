@@ -486,6 +486,10 @@ export interface SerializedVideo {
   setId: string | null;
   /** VIDEO_FAILURE_COPY text only, never provider words. */
   error: string | null;
+  /** The in-flight job carrying a pending row; null once it has settled.
+   *  A job moves on only while something polls it, so any gallery showing
+   *  the row polls this, not only the browser that started it. */
+  jobId: string | null;
   createdAt: string;
 }
 

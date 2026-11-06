@@ -4,6 +4,7 @@ import {
   costLine,
   durationLabel,
   elapsedLabel,
+  failureLineFor,
   failureRemedy,
   ownerSafeFailure,
   progressLine,
@@ -12,6 +13,7 @@ import {
   rateLimitReason,
   rateLimitWhen,
   resetDay,
+  SLIDESHOW_COMPOSE_FAILURE,
   slideshowSeconds,
   startFailureLine,
   waitPhrase,
@@ -103,15 +105,20 @@ describe("progress", () => {
     expect(elapsedLabel(72_400)).toBe("1:12");
     expect(elapsedLabel(-5)).toBe("0:00");
     expect(durationLabel(8.02)).toBe("0:08");
+    expect(durationLabel(7.98)).toBe("0:08");
+    /* Integration round 1 L5: the card said 0:13 where the player said 0:12. */
+    expect(durationLabel(12.8)).toBe("0:12");
     expect(durationLabel(null)).toBeNull();
   });
 });
 
 describe("slideshowSeconds", () => {
-  it("holds the hook and CTA longer and overlaps each crossfade", () => {
+  it("holds the hook and CTA longer and adds one transition between each pair", () => {
     expect(
       slideshowSeconds(["hook", "body", "body", "body", "cta"]),
-    ).toBeCloseTo(3 + 2.5 * 3 + 3 - 0.6 * 4);
+    ).toBeCloseTo(3 + 2.5 * 3 + 3 + 0.6 * 4);
+    /* The critic's carousel: 3 + 2.5 + 2.5 + 3 + 3 x 0.6, probed at 12.8s. */
+    expect(slideshowSeconds(["hook", "body", "body", "cta"])).toBeCloseTo(12.8);
     expect(slideshowSeconds([])).toBe(0);
   });
 });
@@ -142,5 +149,20 @@ describe("the rate-limit line in two parts", () => {
       rateLimitLine("product", 300),
     );
     expect(rateLimitWhen(30)).toBe("Try again in about a minute.");
+  });
+});
+
+describe("failureLineFor", () => {
+  it("never tells a slideshow it was adding the brand to a clip", () => {
+    expect(failureLineFor("slideshow", VIDEO_FAILURE_COPY.compose)).toBe(
+      SLIDESHOW_COMPOSE_FAILURE,
+    );
+    expect(SLIDESHOW_COMPOSE_FAILURE).toMatch(/Nothing was charged/);
+    expect(failureLineFor("product", VIDEO_FAILURE_COPY.compose)).toBe(
+      VIDEO_FAILURE_COPY.compose,
+    );
+    expect(failureLineFor("slideshow", VIDEO_FAILURE_COPY.transient)).toBe(
+      VIDEO_FAILURE_COPY.transient,
+    );
   });
 });

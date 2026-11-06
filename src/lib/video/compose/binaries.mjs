@@ -63,7 +63,13 @@ export function binaryRelativePath(
  *  @returns {string} */
 export function binaryPath(name, env = process.env, root = process.cwd()) {
   const override = env[BINARY_ENV[name]]?.trim();
-  return override || join(root, binaryRelativePath(name));
+  /* Turbopack cannot resolve this join, so it traced the whole project
+     into every compose route (2021 files, 207MB). The binaries reach the
+     deploy through next.config.ts outputFileTracingIncludes instead, and
+     check-build-output.mjs fails a trace that grows back. */
+  return (
+    override || join(/* turbopackIgnore: true */ root, binaryRelativePath(name))
+  );
 }
 
 export class MissingBinaryError extends Error {

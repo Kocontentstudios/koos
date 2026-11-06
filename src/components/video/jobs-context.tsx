@@ -55,6 +55,9 @@ export interface VideoJobs {
   finished: FinishedVideo[];
   failed: FailedVideo[];
   track: (job: Omit<StoredVideoJob, "startedAt">) => void;
+  /** Polls forward a pending row this tab did not start (another device, a
+   *  teammate, a tab that was closed): nothing else moves its job on. */
+  adopt: (brandId: string, video: SerializedVideo) => void;
   dismissFailure: (videoId: string) => void;
   /** A gallery on screen for this brand shows its own outcome, so the
    *  dashboard-wide toast stays quiet for it. Returns the release. */
@@ -71,6 +74,7 @@ const INERT: VideoJobs = {
   finished: [],
   failed: [],
   track: () => {},
+  adopt: () => {},
   dismissFailure: () => {},
   watchBrand: () => () => {},
   rateLimitedUntil: {},
@@ -239,6 +243,32 @@ export function VideoJobsProvider({ children }: { children: React.ReactNode }) {
     ]);
   }, []);
 
+  const adopt = useCallback((brandId: string, video: SerializedVideo) => {
+    const jobId = video.jobId;
+    if (video.status !== "pending" || !jobId) return;
+    if (ended.current.has(jobId)) return;
+    if (liveRef.current.some((j) => j.jobId === jobId)) return;
+    const now = Date.now();
+    const created = Date.parse(video.createdAt);
+    const stored = rememberVideoJob(
+      {
+        jobId,
+        videoId: video.id,
+        brandId,
+        kind: video.kind,
+        aspect: video.aspect,
+        ...(video.setId ? { setId: video.setId } : {}),
+      },
+      now,
+      Number.isFinite(created) ? Math.min(created, now) : now,
+    );
+    setLive((current) =>
+      current.some((j) => j.jobId === jobId)
+        ? current
+        : [...current, { ...stored, progress: null }],
+    );
+  }, []);
+
   const dismissFailure = useCallback((videoId: string) => {
     setFailed((current) => current.filter((f) => f.videoId !== videoId));
   }, []);
@@ -271,6 +301,7 @@ export function VideoJobsProvider({ children }: { children: React.ReactNode }) {
             finished,
             failed,
             track,
+            adopt,
             dismissFailure,
             watchBrand,
             rateLimitedUntil,
@@ -283,6 +314,7 @@ export function VideoJobsProvider({ children }: { children: React.ReactNode }) {
       finished,
       failed,
       track,
+      adopt,
       dismissFailure,
       watchBrand,
       rateLimitedUntil,

@@ -23,7 +23,7 @@ import { GEMINI_API_BASE } from "./adapters/google-shared";
 import { resolveVideoProviders } from "./index";
 import {
   CLIP_BUDGET,
-  CLIP_LEDGER_PATH,
+  clipLedgerPath,
   countLedgerClips,
   reserveClip,
   settleClip,
@@ -32,9 +32,9 @@ import { normaliseStillImage, stillFailure } from "./media";
 import { isVideoAspect, type NativeVideoAspect } from "./types";
 
 const POLL_EVERY_MS = 10_000;
-/* Overridable only so probe.test.ts can prove a refused run writes nothing
-   without touching the shared ledger. */
-const LEDGER_PATH = process.env.VIDEO_CLIP_LEDGER || CLIP_LEDGER_PATH;
+/* VIDEO_CLIP_LEDGER, the same ledger the app's own submit writes; probe.test.ts
+   points it at a scratch file to prove a refused run writes nothing. */
+const LEDGER_PATH = clipLedgerPath();
 
 function arg(name: string): string | undefined {
   const at = process.argv.indexOf(`--${name}`);

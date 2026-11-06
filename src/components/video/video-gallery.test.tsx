@@ -287,7 +287,7 @@ describe("VideoGallery wired", () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it("shows a video still being made elsewhere as in progress, not as missing", async () => {
+  it("shows a pending row with no job left as in progress, not as missing", async () => {
     list = () =>
       json({
         videos: [videoRow({ id: "elsewhere", status: "pending", url: null })],
@@ -297,9 +297,98 @@ describe("VideoGallery wired", () => {
         <VideoGallery brandId={BRAND} />
       </VideoOn>,
     );
-    expect(
-      await screen.findByText("Still being made in another window"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Still being made")).toBeInTheDocument();
+    expect(screen.queryByText(/another window/)).toBeNull();
     await act(async () => {});
+    expect(
+      fetchMock.mock.calls.filter(([u]) => String(u).startsWith("/api/jobs/")),
+    ).toHaveLength(0);
+  });
+
+  /* Integration round 1 B2: a clip started on a phone that then locked, or
+     by a teammate, sat pending until the 15-minute sweep failed it, a paid
+     clip thrown away, because only the starting tab polled. The gallery
+     now drives it to its end with nothing in this browser's storage. */
+  it("polls a pending row it did not start through to its finished video", async () => {
+    window.localStorage.clear();
+    const JOB = "job-from-the-phone";
+    list = () =>
+      json({
+        videos: [
+          videoRow({
+            id: "phone",
+            status: "pending",
+            url: null,
+            posterUrl: null,
+            jobId: JOB,
+            createdAt: new Date(Date.now() - 90_000).toISOString(),
+          }),
+        ],
+      });
+    const answers = [
+      () =>
+        json({
+          status: "running",
+          progress: { stage: "submitted", message: "" },
+        }),
+      () =>
+        json({
+          status: "succeeded",
+          result: {
+            kind: "video",
+            videoId: "phone",
+            video: videoRow({ id: "phone", headline: "From the phone" }),
+          },
+        }),
+    ];
+    job = () =>
+      (answers.length > 1 ? answers.shift() : answers[0])?.() as Response;
+    render(
+      <VideoOn>
+        <VideoGallery brandId={BRAND} />
+      </VideoOn>,
+    );
+    expect(
+      await screen.findByText("Filming your product…"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Still being made")).toBeNull();
+    await waitFor(
+      () =>
+        expect(
+          screen.getByRole("button", { name: /Play video: From the phone/ }),
+        ).toBeInTheDocument(),
+      { timeout: 10_000 },
+    );
+    expect(fetchMock.mock.calls.some(([u]) => u === `/api/jobs/${JOB}`)).toBe(
+      true,
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+  }, 15_000);
+
+  it("polls a pending row it did not start through to its failure", async () => {
+    window.localStorage.clear();
+    list = () =>
+      json({
+        videos: [
+          videoRow({
+            id: "phone2",
+            status: "pending",
+            url: null,
+            jobId: "job-2",
+          }),
+        ],
+      });
+    job = () =>
+      json({
+        status: "failed",
+        error: VIDEO_FAILURE_COPY.transient,
+      });
+    render(
+      <VideoOn>
+        <VideoGallery brandId={BRAND} />
+      </VideoOn>,
+    );
+    expect(await screen.findByText("Video not made")).toBeInTheDocument();
+    expect(screen.queryByText("Still being made")).toBeNull();
   });
 });

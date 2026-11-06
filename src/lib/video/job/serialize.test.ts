@@ -32,6 +32,25 @@ describe("serializeVideo", () => {
     expect(video.error).toBeNull();
   });
 
+  it("names the job only while the row is pending", async () => {
+    const job = "00000000-0000-4000-8000-0000000000aa";
+    const pending = await serializeVideo(
+      videoRow({ status: "pending" }),
+      sign,
+      job,
+    );
+    expect(pending.jobId).toBe(job);
+    const done = await serializeVideo(
+      videoRow({ status: "succeeded" }),
+      sign,
+      job,
+    );
+    expect(done.jobId).toBeNull();
+    expect(
+      (await serializeVideo(videoRow({ status: "pending" }), sign)).jobId,
+    ).toBeNull();
+  });
+
   it("signs nothing until the video succeeds", async () => {
     const video = await serializeVideo(
       videoRow({ videoKey: `videos/${BRAND_ID}/${VIDEO_ID}/video.mp4` }),

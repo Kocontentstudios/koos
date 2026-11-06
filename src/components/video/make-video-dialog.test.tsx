@@ -479,4 +479,58 @@ describe("MakeVideoDialog: when it goes wrong", () => {
       /on our side.*Nothing was charged/,
     );
   });
+
+  /* Integration round 1 B1: the refusal is scrolled into view with the
+     button it explains, not left past the fold for a sighted owner. Where
+     it lands on screen is measured in video-states.layout.test.tsx. */
+  it.each([
+    [
+      "not configured",
+      () => json({ error: "x", code: "not_configured" }, { status: 503 }),
+    ],
+    [
+      "quota used up",
+      () =>
+        json(
+          {
+            error: "x",
+            code: "quota",
+            limit: 20,
+            used: 20,
+            remaining: 0,
+            resetsAt: "2026-12-01T00:00:00.000Z",
+          },
+          { status: 429 },
+        ),
+    ],
+    [
+      "rate limited",
+      () =>
+        json(
+          { error: "x", code: "rate_limited", retryAfterSeconds: 600 },
+          { status: 429 },
+        ),
+    ],
+  ])("scrolls a %s refusal into view beside the button", async (_n, answer) => {
+    const scrolled: Element[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    try {
+      generate = answer;
+      const user = setup({ prompt: "Mango juice" });
+      await dialogReady();
+      await user.click(makeButton());
+      await vi.waitFor(() =>
+        expect(scrolled.some((el) => el.matches("[data-compose-footer]"))).toBe(
+          true,
+        ),
+      );
+      const footer = document.querySelector("[data-compose-footer]");
+      expect(footer).toContainElement(makeButton());
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
 });

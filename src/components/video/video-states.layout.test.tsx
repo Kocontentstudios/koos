@@ -30,7 +30,11 @@ import { cn } from "@/lib/utils";
 import { VIDEO_FAILURE_COPY } from "@/lib/video/contract";
 import { POSTER, VideoOn, videoRow } from "./fixtures";
 import type { FailedVideo, LiveVideoJob } from "./jobs-context";
-import { MakeVideoView, type MakeVideoViewProps } from "./make-video-view";
+import {
+  MakeVideoView,
+  type MakeVideoViewProps,
+  REVEAL_FOOTER,
+} from "./make-video-view";
 import { slideshowReadiness, TurnIntoVideoView } from "./turn-into-video";
 import { VideoGalleryView } from "./video-gallery";
 
@@ -716,6 +720,116 @@ describe.each(WIDTHS)("video UI at %ipx", (width) => {
         expect(clip.readyState).toBeGreaterThanOrEqual(2);
         expect(clip.videoWidth).toBeGreaterThan(0);
         expect(Math.abs(clip.playerWidth - clip.frameWidth)).toBeLessThan(1);
+      }
+    },
+  );
+});
+
+/* Integration round 1 B1: a refused start (503 not_configured, the quota
+   and rate-limit 429s) must be seen where the owner is looking, the button
+   they just pressed. The scroll position is the one the owner pressed from:
+   the form scrolled to its end, captured before the refusal existed, then
+   kept as React keeps it across the re-render. */
+describe.each([
+  [375, 812],
+  [1440, 900],
+] as const)("a refused start at %ix%i", (width, height) => {
+  const form = {
+    upload: READY,
+    prompt: "Our new cold-pressed mango juice. Order on WhatsApp.",
+  } satisfies Partial<MakeVideoViewProps>;
+  const refusals: [string, Partial<MakeVideoViewProps>, string][] = [
+    [
+      "not configured",
+      {
+        startError:
+          "Video making is not available right now, on our side. Nothing was charged. Please try again later.",
+      },
+      "[data-start-error]",
+    ],
+    [
+      "quota used up",
+      { remaining: 0, quotaResetsAt: "2026-12-01T00:00:00.000Z" },
+      "[data-quota-line]",
+    ],
+    ["rate limited", { rateLimitSeconds: 2820 }, "[data-rate-limit]"],
+  ];
+
+  async function pressedFrom(): Promise<number> {
+    const markup = renderToStaticMarkup(dialog(form));
+    const tab = await browser.newPage({ viewport: { width, height } });
+    try {
+      await tab.setContent(pageHtml(markup, await appCssFor(markup), "light"));
+      await tab.evaluate(() => document.fonts.ready);
+      return await tab.evaluate(() => {
+        const scroller = document.querySelector<HTMLElement>(
+          "[data-scroller]",
+        ) as HTMLElement;
+        scroller.scrollTop = scroller.scrollHeight;
+        return scroller.scrollTop;
+      });
+    } finally {
+      await tab.close();
+    }
+  }
+
+  it.each(refusals)(
+    "shows %s inside the viewport, beside the button",
+    async (_name, refusal, selector) => {
+      const scrollTop = await pressedFrom();
+      const markup = renderToStaticMarkup(dialog({ ...form, ...refusal }));
+      const tab = await browser.newPage({ viewport: { width, height } });
+      try {
+        await tab.setContent(
+          pageHtml(markup, await appCssFor(markup), "light"),
+        );
+        await tab.evaluate(() => document.fonts.ready);
+        const boxes = await tab.evaluate(
+          ({ top, selector, reveal }) => {
+            const scroller = document.querySelector<HTMLElement>(
+              "[data-scroller]",
+            ) as HTMLElement;
+            scroller.scrollTop = top;
+            /* What revealFooter does once the refusal renders (its call is
+               held by make-video-dialog.test.tsx). */
+            document
+              .querySelector("[data-compose-footer]")
+              ?.scrollIntoView(reveal);
+            const line = document.querySelector(selector) as HTMLElement;
+            const button = [...document.querySelectorAll("button")].find((b) =>
+              b.textContent?.includes("Make video"),
+            ) as HTMLElement;
+            const visible = scroller.getBoundingClientRect();
+            const box = (el: HTMLElement) => {
+              const r = el.getBoundingClientRect();
+              return { top: r.top, bottom: r.bottom };
+            };
+            return {
+              line: box(line),
+              button: box(button),
+              view: {
+                top: Math.max(0, visible.top),
+                bottom: Math.min(window.innerHeight, visible.bottom),
+              },
+            };
+          },
+          { top: scrollTop, selector, reveal: REVEAL_FOOTER },
+        );
+        expect(boxes.line.top).toBeGreaterThanOrEqual(boxes.view.top - 0.5);
+        expect(boxes.line.bottom).toBeLessThanOrEqual(boxes.view.bottom + 0.5);
+        expect(boxes.button.top).toBeGreaterThanOrEqual(boxes.view.top - 0.5);
+        expect(boxes.button.bottom).toBeLessThanOrEqual(
+          boxes.view.bottom + 0.5,
+        );
+        if (SHOTS_DIR)
+          await tab.screenshot({
+            path: path.join(
+              SHOTS_DIR,
+              `refused-${_name.replaceAll(" ", "-")}-${width}x${height}.png`,
+            ),
+          });
+      } finally {
+        await tab.close();
       }
     },
   );

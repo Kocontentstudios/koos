@@ -5,6 +5,7 @@ const checkBrandAccess = vi.fn();
 const listVideoGenerationsForBrand = vi.fn();
 const getSignedReadUrl = vi.fn();
 const sweepVideoGallery = vi.fn();
+const inFlightVideoJobIds = vi.fn();
 
 vi.mock("@/lib/auth/get-user", () => ({ getAuthUser: () => getAuthUser() }));
 vi.mock("@/lib/db/queries", () => ({
@@ -13,6 +14,7 @@ vi.mock("@/lib/db/queries", () => ({
 vi.mock("@/lib/db/queries/video", () => ({
   listVideoGenerationsForBrand: (...a: unknown[]) =>
     listVideoGenerationsForBrand(...a),
+  inFlightVideoJobIds: (...a: unknown[]) => inFlightVideoJobIds(...a),
 }));
 vi.mock("@/lib/storage", async () => ({
   ...(await import("@/lib/storage-keys")),
@@ -40,6 +42,7 @@ beforeEach(() => {
     brand: { id: BRAND_ID, workspaceId: "ws1" },
   });
   sweepVideoGallery.mockResolvedValue(0);
+  inFlightVideoJobIds.mockResolvedValue(new Map());
   listVideoGenerationsForBrand.mockResolvedValue([
     videoRow({
       status: "succeeded",
@@ -153,6 +156,25 @@ describe("GET /api/video/generations", () => {
       const res = await get(`brandId=${BRAND_ID}`);
       expect(listVideoGenerationsForBrand).toHaveBeenCalledTimes(1);
       expect((await res.json()).videos[0].status).toBe("pending");
+    });
+
+    /* Integration round 1 B2: a pending row this browser did not start is
+       polled forward by whoever has the gallery open, so it carries the job
+       that moves it. */
+    it("hands each pending row the job that carries it", async () => {
+      const JOB = "00000000-0000-4000-8000-0000000000aa";
+      listVideoGenerationsForBrand.mockResolvedValueOnce([
+        videoRow({ status: "pending" }),
+        videoRow({
+          id: "00000000-0000-4000-8000-0000000000bb",
+          status: "succeeded",
+        }),
+      ]);
+      inFlightVideoJobIds.mockResolvedValueOnce(new Map([[VIDEO_ID, JOB]]));
+      const { videos } = await (await get(`brandId=${BRAND_ID}`)).json();
+      expect(inFlightVideoJobIds).toHaveBeenCalledWith(BRAND_ID, [VIDEO_ID]);
+      expect(videos[0]).toMatchObject({ status: "pending", jobId: JOB });
+      expect(videos[1].jobId).toBeNull();
     });
 
     it("still answers when the sweep fails", async () => {

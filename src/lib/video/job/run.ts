@@ -393,6 +393,50 @@ export function planRefusal(planned: PlanVideoResult): VideoJobFailure {
     : new VideoJobFailure("plan", reason);
 }
 
+/** Reserves this submit in the clip ledger, when the run keeps one, before
+ *  it leaves the process: a kill mid-submit may still have billed a clip.
+ *  Past the budget nothing is sent and the job fails as ours. */
+function reserveLedgerClip(
+  slice: Slice,
+  adapter: { id: string; model: string },
+  video: ProductVideoJobInput,
+): string | null {
+  const ledger = slice.deps.clipLedger;
+  if (!ledger) return null;
+  const reserved = ledger.reserve({
+    provider: adapter.id,
+    model: adapter.model,
+    aspect: nativeAspectFor(video.aspect),
+    seconds: video.durationS,
+    purpose: `app job ${slice.job.id}`,
+  });
+  if (!reserved.ok) {
+    throw new VideoJobFailure(
+      "transient",
+      `clip budget used up: ${reserved.used} of ${reserved.budget} live clips are in the ledger`,
+    );
+  }
+  return reserved.id;
+}
+
+/* The clip was submitted either way; a lost settle only leaves the
+   reservation without its operation id, which still counts against the
+   budget. It must never fail a job whose clip is already being made. */
+function settleLedgerClip(
+  slice: Slice,
+  id: string,
+  operation: { operationId: string },
+): void {
+  try {
+    slice.deps.clipLedger?.settle(id, operation.operationId);
+  } catch (err) {
+    slice.deps.logError(
+      `video job ${slice.job.id}: clip ledger settle failed`,
+      err,
+    );
+  }
+}
+
 /** planning: the plan (once), then one submit. */
 async function planAndSubmit(
   video: ProductVideoJobInput,
@@ -400,6 +444,20 @@ async function planAndSubmit(
 ): Promise<Outcome> {
   const { deps, checkpoint } = slice;
   const photo = await loadPhoto(video, slice);
+  /* Before the plan: with no provider that can film this, the plan's model
+     call would be spent on a clip that can never be made (integration
+     round 1 L2). */
+  const adapter = pickVideoAdapter(deps.adapters(), {
+    aspect: video.aspect,
+    durationS: video.durationS,
+    withImage: Boolean(photo),
+  });
+  if (!adapter) {
+    throw new VideoJobFailure(
+      "transient",
+      `no configured video provider films ${video.aspect} ${video.durationS}s${photo ? " from a photo" : ""}`,
+    );
+  }
   if (!checkpoint.plan) {
     const context = await loadProductContext(video, slice);
     let product = "";
@@ -456,17 +514,6 @@ async function planAndSubmit(
     await saveCheckpoint(slice);
   }
 
-  const adapter = pickVideoAdapter(deps.adapters(), {
-    aspect: video.aspect,
-    durationS: video.durationS,
-    withImage: Boolean(photo),
-  });
-  if (!adapter) {
-    throw new VideoJobFailure(
-      "transient",
-      `no configured video provider films ${video.aspect} ${video.durationS}s${photo ? " from a photo" : ""}`,
-    );
-  }
   if (checkpoint.attempts >= VIDEO_LIMITS.maxSubmitAttempts) {
     throw new VideoJobFailure("transient", "submit attempts used up");
   }
@@ -477,6 +524,7 @@ async function planAndSubmit(
 
   const plan = checkpoint.plan;
   const audio = video.audio && adapter.supportsAudio;
+  const ledgered = reserveLedgerClip(slice, adapter, video);
   const submitted = await adapter
     .submit({
       prompt: plan.motionPrompt,
@@ -493,6 +541,7 @@ async function planAndSubmit(
     }));
 
   if (submitted.ok) {
+    if (ledgered) settleLedgerClip(slice, ledgered, submitted.operation);
     checkpoint.operation = submitted.operation;
     checkpoint.stage = "submitted";
     checkpoint.progress = progressFor("product", "submitted");

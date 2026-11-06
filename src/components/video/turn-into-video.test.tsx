@@ -25,6 +25,7 @@ import {
   slideshowAspect,
   slideshowReadiness,
   TurnIntoVideo,
+  TurnIntoVideoView,
 } from "./turn-into-video";
 import { forgetSetSlideshows } from "./use-set-slideshow";
 import { readVideoJobs } from "./video-jobs";
@@ -82,7 +83,7 @@ describe("slideshowReadiness", () => {
     expect(slideshowReadiness(setOf(rows))).toEqual({
       open: true,
       frames: 4,
-      seconds: 9,
+      seconds: 12,
       note: "Uses the 4 of 5 frames that rendered.",
     });
   });
@@ -131,7 +132,7 @@ describe("TurnIntoVideo", () => {
       within(dialog).queryByText(/of your .* videos|this month/i),
     ).toBeNull();
     expect(
-      within(dialog).getByText(/A 11-second video of your 5 slides/),
+      within(dialog).getByText(/A 15-second video of your 5 slides/),
     ).toBeInTheDocument();
     await userEvent.click(
       within(dialog).getByRole("button", { name: "Turn into video" }),
@@ -297,5 +298,38 @@ describe("TurnIntoVideo", () => {
     ).toBeDisabled();
     expect(screen.getByText(/opens once every frame/)).toBeInTheDocument();
     expect(screen.getByTestId("card")).toBeEmptyDOMElement();
+  });
+});
+
+/* Integration round 1 L4: the limit line showed under a card's "Play
+   video", which the limit does not touch. */
+describe("the hourly limit on a set card", () => {
+  const view = (variant: "card" | "full", done: boolean) =>
+    render(
+      <TurnIntoVideoView
+        variant={variant}
+        readiness={slideshowReadiness(setOf())}
+        liveStage={undefined}
+        done={done}
+        starting={false}
+        error={null}
+        rateLimitSeconds={290}
+        onStart={() => {}}
+        onPlay={() => {}}
+      />,
+    );
+
+  it("is not said under a card that only offers Play video", () => {
+    view("card", true);
+    expect(screen.getByRole("button", { name: /Play video/ })).toBeEnabled();
+    expect(document.querySelector("[data-rate-limit]")).toBeNull();
+  });
+
+  it("is said where a start button is", () => {
+    view("card", false);
+    expect(document.querySelector("[data-rate-limit]")).not.toBeNull();
+    expect(
+      screen.getByRole("button", { name: /Turn into video/ }),
+    ).toBeDisabled();
   });
 });

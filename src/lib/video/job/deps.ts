@@ -73,10 +73,25 @@ export interface VideoUsage {
   metadata: VideoUsageMetadata;
 }
 
+/** The PR 2 clip budget (rubric "Clip budget"): every live submit is
+ *  reserved here before it leaves the process, and settled with its
+ *  operation id after. Null where no ledger is kept (production). */
+export interface ClipLedger {
+  reserve(details: {
+    provider: string;
+    model: string;
+    aspect: string;
+    seconds: number;
+    purpose: string;
+  }): { ok: true; id: string } | { ok: false; used: number; budget: number };
+  settle(id: string, operationId: string): void;
+}
+
 export interface VideoJobDeps {
   now(): number;
   enabled(): boolean;
   adapters(): VideoAdapter[];
+  clipLedger: ClipLedger | null;
   /** Null means no composer could be loaded: composing fails as ours ("compose"). */
   composer(): Promise<VideoComposer | null>;
   db: {

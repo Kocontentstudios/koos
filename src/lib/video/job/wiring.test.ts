@@ -44,6 +44,7 @@ import { DesignImageError } from "@/lib/uploads/design-image";
 import { VideoJobFailure } from "./failure";
 import { MAX_CLIP_BYTES } from "./run";
 import {
+  clipLedgerFromEnv,
   fetchProviderClip,
   loadVideoComposer,
   productionVideoJobDeps,
@@ -195,5 +196,58 @@ describe("productionVideoJobDeps.loadPhoto", () => {
       .loadPhoto("k", "b")
       .catch((e: unknown) => e);
     expect(err).not.toBeInstanceOf(VideoJobFailure);
+  });
+});
+
+/* Integration round 1 M4: the app's submit wrote no ledger line. */
+describe("clipLedgerFromEnv", () => {
+  it("keeps no ledger unless VIDEO_CLIP_LEDGER names one", () => {
+    expect(clipLedgerFromEnv({})).toBeNull();
+    expect(clipLedgerFromEnv({ VIDEO_CLIP_LEDGER: " " })).toBeNull();
+  });
+
+  it("reserves and settles lines in the named file, and refuses at the budget", async () => {
+    const { mkdtemp, readFile, rm, writeFile } = await import(
+      "node:fs/promises"
+    );
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = await mkdtemp(join(tmpdir(), "koos-ledger-"));
+    try {
+      const path = join(dir, "clip-ledger.jsonl");
+      const ledger = clipLedgerFromEnv({ VIDEO_CLIP_LEDGER: path });
+      if (!ledger) throw new Error("no ledger");
+      const details = {
+        provider: "google",
+        model: "gemini-omni-1.1-flash",
+        aspect: "9:16",
+        seconds: 8,
+        purpose: "app job j1",
+      };
+      const first = ledger.reserve(details);
+      expect(first.ok).toBe(true);
+      if (first.ok) ledger.settle(first.id, "operations/abc");
+      const lines = (await readFile(path, "utf8"))
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l));
+      expect(lines).toMatchObject([
+        { type: "reserve", agent: "koos-app", ...details },
+        { type: "settle", operationId: "operations/abc" },
+      ]);
+      await writeFile(
+        path,
+        Array.from({ length: 25 }, (_, i) =>
+          JSON.stringify({ type: "reserve", id: `x${i}` }),
+        ).join("\n"),
+      );
+      expect(ledger.reserve(details)).toEqual({
+        ok: false,
+        used: 25,
+        budget: 25,
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -334,12 +334,25 @@ describe("POST /api/video/generate", () => {
     expect(await res.json()).toMatchObject({
       code: "rate_limited",
       retryAfterSeconds: 120,
+      error:
+        "Too many videos started this hour. You can start another in about 2 minutes.",
     });
     expect(checkRateLimit).toHaveBeenCalledWith({
       key: "video-generate:product:u1",
       ...VIDEO_RATE_LIMITS.product,
     });
     expect(createVideoJob).not.toHaveBeenCalled();
+  });
+
+  /* Integration round 1 L7: "wait a moment" for a 50-minute wait. */
+  it("says when an hourly limit lifts, not to wait a moment", async () => {
+    checkRateLimit.mockResolvedValueOnce({
+      ok: false,
+      retryAfterSeconds: 3006,
+    });
+    const { error } = await (await post(product())).json();
+    expect(error).toContain("in about 51 minutes");
+    expect(error).not.toMatch(/moment/);
   });
 
   it("never blames the owner in a route error", () => {

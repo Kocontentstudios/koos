@@ -8,7 +8,7 @@ Contract: `src/lib/video/contract.ts` and `src/lib/video/CONTRACT.md`. This unit
 | --- | --- | --- |
 | `squareCrop(input)` | `compose/crop.ts` | Pure. The 1:1 crop of a 9:16 clip that holds the whole subject box. |
 | `composeVideo(input)` | `compose/compose.ts` | Clip + overlay layers to `video.mp4` and `poster.jpg`, probed and checked. |
-| `composeSlideshow(input)` | `slideshow/slideshow.ts` | Frame PNGs to an eased crossfade mp4, set aspect kept, no audio. |
+| `composeSlideshow(input)` | `slideshow/slideshow.ts` | Frame PNGs to an mp4 that dips through the set's background between frames, eased, set aspect kept, no audio. |
 | `renderVideoOverlay(input)` | `overlay/render.ts` | Headline lower-third, logo bug and CTA end card as transparent PNGs. |
 
 Helpers the job (V3) may also want: `subjectInClipFrame` (photo subject box into the clip's frame, assuming a cover fit), `cropHoldsSubject`, `holdsForRoles` (slideshow holds from frame roles) and `ComposeError` (`code: "compose"`, map it to `VIDEO_FAILURE_COPY.compose`; its `detail` is ffmpeg's stderr, for logs only).
@@ -72,10 +72,14 @@ The poster is one frame of the finished video at `VIDEO_LIMITS.posterAtS`, so it
 
 ## Slideshow
 
-- Every frame is on screen alone for its full hold, and the crossfades sit between holds. With `holdsForRoles`, the hook and the CTA get their 3s holds in full.
-- The crossfades are eased with smoothstep. Each frame's linear alpha fade goes through a 256-entry lookup table (`lut=a=...`) that bends it into the eased curve.
+- Every frame is on screen alone for its full hold, and the transitions sit between holds. With `holdsForRoles`, the hook and the CTA get their 3s holds in full.
+- A transition is a dip, not a dissolve. The outgoing frame fades down into the set's background over half of `slideshowCrossfadeS`, then the next fades up out of it over the other half. No two frames are ever on screen together.
+  - Why: a cross-dissolve stacked the outgoing headline over the incoming one in the same spot at every transition, which reads as a PowerPoint export (integration round 1 B3).
+  - The background is the hook frame's edge colour (`dipColour`, a per-channel median of the border, so a logo touching one edge does not tint it). Black when the hook cannot be read.
+  - `slideshow.smoke.test.ts` holds it: every frame of each transition is one headline over the background, never a mix of two.
+- Both halves are eased with smoothstep. Each frame's linear alpha fade goes through a 256-entry lookup table (`lut=a=...`) that bends it into the eased curve.
 - `xfade`'s custom expression would ease too, but it took 45s of CPU for three frames. The LUT took 13s, and most of that is x264.
-- A frame of another shape is fitted whole (letterboxed), never cropped, because carousel frames carry copy to their margins.
+- A frame of another shape is fitted whole, never cropped, because carousel frames carry copy to their margins. It is letterboxed in the set's background.
 
 ## Overlay
 

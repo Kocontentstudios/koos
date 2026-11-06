@@ -296,6 +296,28 @@ describe.runIf(ready)("video queries against the local database", () => {
     expect(byId[other.id].status).toBe("pending");
   });
 
+  /* Integration round 1 B2: the gallery hands each pending row its job so
+     any viewer can poll it forward. */
+  it("names the in-flight job of each pending row, scoped to the brand", async () => {
+    const live = await create();
+    const ended = await create();
+    const done = await create();
+    await sql`update generation_jobs set status = 'failed'
+              where input->'video'->>'videoId' = ${ended.r.id}`;
+    await q.settleVideoGeneration(done.r.id, { status: "succeeded" });
+    const outcome = live.outcome as { ok: true; jobId: string };
+    const found = await q.inFlightVideoJobIds(brandId, [
+      live.r.id,
+      ended.r.id,
+      done.r.id,
+    ]);
+    expect([...found.entries()]).toEqual([[live.r.id, outcome.jobId]]);
+    expect(await q.inFlightVideoJobIds(otherBrandId, [live.r.id])).toEqual(
+      new Map(),
+    );
+    expect(await q.inFlightVideoJobIds(brandId, [])).toEqual(new Map());
+  });
+
   it("lists a brand's videos newest first, scoped to the brand", async () => {
     const older = await create();
     await sql`update video_generations set created_at = ${minutesAgo(5)} where id = ${older.r.id}`;

@@ -50,8 +50,12 @@ const MIN_PHONE_DIGITS = 7;
 const MAX_PHONE_DIGITS = 15;
 const EMAIL =
   /^[a-z0-9][a-z0-9._%+-]*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i;
+/* A path segment may open with @, as a profile link does on TikTok, Medium
+   and Threads ("tiktok.com/@zobofresh"); the prefill offers such links, so
+   the field must take them (integration round 1 L1). Nowhere else: an @
+   after a path character is how an address is made to look like another. */
 const WEB =
-  /^(?:https?:\/\/)?(?:www\.)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?:\/[\w\-.~%/?=&#+]*)?$/i;
+  /^(?:https?:\/\/)?(?:www\.)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?:\/@?[\w\-.~%?=&#+]*)*$/i;
 /* Any two-letter ending is a country's; longer ones only where a business
    is likely to be. "Order.now" and "Thanks.bye" are words with a dot. */
 const GENERIC_TLDS = new Set([

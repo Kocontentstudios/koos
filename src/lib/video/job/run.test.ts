@@ -1454,3 +1454,77 @@ describe("the end card's second line", () => {
     expect(overlay?.endCardContact).toBeNull();
   });
 });
+
+/* Integration round 1 L2: with no provider able to film the clip, the
+   plan's model call was spent first. */
+describe("no provider for this clip", () => {
+  it("fails as ours before the plan is asked for", async () => {
+    const world = fakeWorld();
+    world.deps.adapters = () => [];
+    await slice(world);
+    expectFailed(world, "transient");
+    expect(world.planInputs).toHaveLength(0);
+  });
+});
+
+/* Integration round 1 M4: the app's own submit never wrote the clip
+   ledger, so a live clip on next start was unledgered by construction. */
+describe("the clip ledger", () => {
+  function ledgered(world: FakeWorld, full = false) {
+    const calls: string[] = [];
+    const reserved: unknown[] = [];
+    world.deps.clipLedger = {
+      reserve(details) {
+        calls.push(`reserve after ${world.adapter.submits.length} submits`);
+        reserved.push(details);
+        return full
+          ? { ok: false, used: 25, budget: 25 }
+          : { ok: true, id: "line-1" };
+      },
+      settle(id, operationId) {
+        calls.push(`settle ${id} ${operationId}`);
+      },
+    };
+    return { calls, reserved };
+  }
+
+  it("reserves each submit before it is sent and settles it with its operation", async () => {
+    const world = fakeWorld();
+    const { calls, reserved } = ledgered(world);
+    await slice(world);
+    expect(calls).toEqual([
+      "reserve after 0 submits",
+      "settle line-1 operations/abc",
+    ]);
+    expect(reserved[0]).toMatchObject({
+      provider: world.adapter.id,
+      model: world.adapter.model,
+      aspect: "9:16",
+      seconds: 8,
+      purpose: `app job ${JOB_ID}`,
+    });
+  });
+
+  it("sends nothing past the budget and fails as ours", async () => {
+    const world = fakeWorld();
+    ledgered(world, true);
+    await slice(world);
+    expect(world.adapter.submits).toHaveLength(0);
+    expectFailed(world, "transient");
+  });
+
+  it("keeps a submitted clip going when the settle line cannot be written", async () => {
+    const world = fakeWorld();
+    ledgered(world);
+    const ledger = world.deps.clipLedger;
+    if (!ledger) throw new Error("no ledger");
+    ledger.settle = () => {
+      throw new Error("lock timeout");
+    };
+    await slice(world);
+    expect(checkpointOf(world).stage).toBe("submitted");
+    expect(world.errors.some((e) => e.includes("clip ledger settle"))).toBe(
+      true,
+    );
+  });
+});

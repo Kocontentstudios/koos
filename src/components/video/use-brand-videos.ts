@@ -85,13 +85,35 @@ export function useBrandVideos(brandId: string): BrandVideos {
     [jobs.failed, brandId],
   );
 
+  /* A pending row this tab is not polling (started on another device, by a
+     teammate, or in a tab since closed) is picked up here: its job moves on
+     only while something polls it (integration round 1 B2). */
+  const { adopt } = jobs;
+  const finishedHere = useMemo(
+    () =>
+      new Set([...finished.map((v) => v.id), ...failed.map((f) => f.videoId)]),
+    [finished, failed],
+  );
+  useEffect(() => {
+    if (!enabled || state.status !== "ready") return;
+    for (const video of state.videos) {
+      if (
+        video.status === "pending" &&
+        video.jobId &&
+        !finishedHere.has(video.id)
+      )
+        adopt(brandId, video);
+    }
+  }, [enabled, state, finishedHere, adopt, brandId]);
+
   const merged = useMemo<BrandVideosState>(() => {
     if (state.status !== "ready") return state;
     const liveIds = new Set(live.map((job) => job.videoId));
     const failedIds = new Set(failed.map((job) => job.videoId));
     /* A row the list read as pending is shown by its job's card while that
        job runs here, and by its failure card once it fails. One pending with
-       no job here was started in another browser and keeps its own card.
+       no in-flight job is settled by the list route's sweep and keeps a
+       plain card until then.
        A failed row from an earlier visit was never charged and has nothing
        to show, so the gallery leaves it out. */
     const videos = withFinished(state.videos, finished).filter(

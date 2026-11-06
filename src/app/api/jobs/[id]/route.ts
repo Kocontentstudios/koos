@@ -23,6 +23,7 @@ import {
   VIDEO_FAILURE_COPY as VIDEO_COPY,
   type VideoJobFailureCode,
 } from "@/lib/video/contract";
+import { koVideoEnabled } from "@/lib/video/flag";
 import { videoClaimIsEarly } from "@/lib/video/job/checkpoint";
 
 // Headroom for a resumed calendar or design-set slice kicked off via after().
@@ -134,6 +135,22 @@ async function succeededResult(job: PolledJob): Promise<unknown> {
   return (await freshVideoJobResult(job.result, job.brandId)) ?? job.result;
 }
 
+/**
+ * Who may read (and so drive) a job. Its starter, always. A video job also
+ * any member who can manage the brand: it moves on only while something
+ * polls it, and a teammate's gallery or the starter's other device must be
+ * able to carry a clip the starter's tab stopped polling, or a finished
+ * paid clip is thrown away at the abandoned-job sweep (integration round 1
+ * B2). With FEATURE_KO_VIDEO off a video job is not there at all.
+ */
+async function mayPoll(job: PolledJob, userId: string): Promise<boolean> {
+  if (job.kind === "video_render" && !koVideoEnabled()) return false;
+  if (job.userId === userId) return true;
+  if (job.kind !== "video_render") return false;
+  const access = await checkBrandAccess(userId, job.brandId, "manage_content");
+  return access.ok;
+}
+
 /** In-flight progress parked in the result column by executeGenerationJob. */
 function progressFrom(result: unknown): unknown {
   if (result && typeof result === "object" && "progress" in result) {
@@ -169,7 +186,7 @@ export async function GET(
     return Response.json({ error: "Job not found" }, { status: 404 });
   }
   const job = await getGenerationJobById(id);
-  if (!job || job.userId !== dbUser.id) {
+  if (!job || !(await mayPoll(job, dbUser.id))) {
     return Response.json({ error: "Job not found" }, { status: 404 });
   }
 

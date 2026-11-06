@@ -25,6 +25,7 @@ vi.mock("@/lib/db/queries/video", () => ({
     countVideoUnitsForWorkspace(...a),
   listVideoGenerationsForBrand: (...a: unknown[]) =>
     listVideoGenerationsForBrand(...a),
+  inFlightVideoJobIds: async () => new Map(),
 }));
 vi.mock("@/lib/design/context", () => ({
   DesignContextError: class extends Error {},

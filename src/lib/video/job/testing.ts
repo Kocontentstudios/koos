@@ -295,6 +295,7 @@ export function fakeWorld({
     now: () => world.clock.now,
     enabled: () => world.enabled,
     adapters: () => [world.adapter],
+    clipLedger: null,
     composer: async () => world.composer,
     db: {
       async updateJob(_id, patch) {

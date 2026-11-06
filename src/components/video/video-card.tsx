@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { SerializedVideo, VideoOutputAspect } from "@/lib/video/contract";
 import { VIDEO_DIMENSIONS } from "@/lib/video/contract";
-import { durationLabel, progressLine } from "./copy";
+import { durationLabel, failureLineFor, progressLine } from "./copy";
 import type { FailedVideo, LiveVideoJob } from "./jobs-context";
 import { aspectLabel, videoSize } from "./video-player";
 
@@ -55,7 +55,7 @@ export function VideoCard({
         >
           <Skeleton className="absolute inset-0 rounded-none" />
           <span className="absolute inset-x-2 bottom-2 rounded-full bg-[var(--status-progress-bg)] px-2 py-1 text-center text-[11px] font-semibold text-[var(--status-progress-fg)]">
-            Still being made in another window
+            Still being made
           </span>
         </span>
       </div>
@@ -191,7 +191,7 @@ export function VideoFailedCard({
             : "Video not made"}
         </span>
         <p className="text-[12px] leading-snug text-foreground">
-          {failure.error}
+          {failureLineFor(failure.kind, failure.error)}
         </p>
       </div>
       <div className="flex flex-wrap gap-1 border-t p-2">

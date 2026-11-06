@@ -34,6 +34,11 @@ describe("parseOwnerContact: one contact, as the owner types it (Addendum F)", (
     ["zoborepublic.shop", "web"],
     ["sheabyamaka.com.ng", "web"],
     ["(0809) 111 2222", "phone"],
+    /* Integration round 1 L1: a profile link whose path opens with @. */
+    ["tiktok.com/@zobofresh", "web"],
+    ["https://www.tiktok.com/@zobofresh", "web"],
+    ["instagram.com/zobofresh", "web"],
+    ["medium.com/@zobo/our-story", "web"],
   ])("%s", (text, kind) => {
     const parsed = parseOwnerContact(text);
     if (kind === null) {
@@ -84,6 +89,8 @@ describe("parseOwnerContact: one contact, as the owner types it (Addendum F)", (
     ["xn--zbo-8cd.ng", "a punycode look-alike"],
     ["zobo.ng/../../admin", "a path that climbs"],
     ["orders@zobo.bye", "an email with no business ending"],
+    ["zobo.ng/x@evil.com", "an @ inside a path segment"],
+    ["zobo.ng/@@zobo", "a doubled @"],
   ])("refuses %s (%s), naming the field", (raw) => {
     const parsed = parseOwnerContact(raw);
     expect(parsed.ok).toBe(false);

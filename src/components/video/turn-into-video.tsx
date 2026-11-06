@@ -18,6 +18,7 @@ import type {
 } from "@/lib/video/contract";
 import { startVideo } from "./api";
 import {
+  failureLineFor,
   progressLine,
   rateLimitReason,
   rateLimitWhen,
@@ -58,7 +59,10 @@ export function slideshowReadiness(set: DesignSet): SlideshowReadiness {
       note: "A video needs at least two frames that rendered.",
     };
   }
-  const seconds = Math.round(slideshowSeconds(ready.map((slot) => slot.role)));
+  /* Down, as the player and the card count it (durationLabel). */
+  const seconds = Math.floor(
+    slideshowSeconds(ready.map((slot) => slot.role)) + 0.05,
+  );
   return {
     open: true,
     frames: ready.length,
@@ -98,7 +102,10 @@ export function TurnIntoVideoView({
 }: TurnIntoVideoViewProps) {
   const card = variant === "card";
   const live = liveStage !== undefined;
-  const rateLimited = rateLimitSeconds !== null && !live;
+  /* A card with a finished video offers only "Play video", which is not
+     rate-limited, so the limit is said only where a start button is. */
+  const startShown = !(card && done && !live);
+  const rateLimited = rateLimitSeconds !== null && !live && startShown;
   /* Under a card, "Play video" already says it is ready. */
   const status = live
     ? progressLine("slideshow", liveStage)
@@ -126,7 +133,7 @@ export function TurnIntoVideoView({
             Play video
           </Button>
         ) : null}
-        {card && done && !live ? null : (
+        {startShown ? (
           <Button
             type="button"
             variant="secondary"
@@ -140,7 +147,7 @@ export function TurnIntoVideoView({
             <Clapperboard aria-hidden="true" />
             {done ? "Make it again" : "Turn into video"}
           </Button>
-        )}
+        ) : null}
       </div>
       {status ? (
         <p role="status" className="text-[12px] text-[var(--text-secondary)]">
@@ -278,7 +285,9 @@ export function TurnIntoVideo({
         liveStage={live ? (live.progress?.stage ?? null) : undefined}
         done={doneVideo !== null}
         starting={starting}
-        error={error ?? failed?.error ?? null}
+        error={
+          error ?? (failed ? failureLineFor("slideshow", failed.error) : null)
+        }
         rateLimitSeconds={rateLimitSeconds}
         onStart={() => void start()}
         onPlay={() => setPlaying(doneVideo)}

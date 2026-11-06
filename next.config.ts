@@ -30,6 +30,11 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
+  /* KO video plays and downloads from signed R2 GET URLs on the same
+     bucket host the uploads PUT to (or the public domain). Without its own
+     media-src, <video> falls back to default-src 'self' and every player
+     would break the day this policy is enforced. */
+  `media-src 'self' blob:${r2UploadOrigin ? ` ${r2UploadOrigin}` : ""}${r2Host ? ` https://${r2Host}` : ""}`,
   `connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com${r2UploadOrigin ? ` ${r2UploadOrigin}` : ""}`,
   "upgrade-insecure-requests",
 ].join("; ");

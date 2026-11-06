@@ -62,6 +62,13 @@ function videoError(
  * provider, storage, quota, rate limit, job), so a request that can only
  * fail is refused before it spends a rate-limit hit or creates a row.
  */
+/* "Wait a moment" was untrue of an hourly limit that can lift in 50
+   minutes (integration round 1 L7): say when. */
+function rateLimitedMessage(retryAfterSeconds: number): string {
+  const minutes = Math.max(1, Math.ceil(retryAfterSeconds / 60));
+  return `Too many videos started this hour. You can start another in about ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
+}
+
 export async function POST(req: Request) {
   if (!koVideoEnabled()) {
     return Response.json({ error: "Not found" }, { status: 404 });
@@ -239,8 +246,7 @@ export async function POST(req: Request) {
   });
   if (!rate.ok) {
     const limited: VideoRateLimitedBody = {
-      error:
-        "Too many videos started this hour. Please wait a moment and try again.",
+      error: rateLimitedMessage(rate.retryAfterSeconds),
       code: "rate_limited",
       retryAfterSeconds: rate.retryAfterSeconds,
     };
