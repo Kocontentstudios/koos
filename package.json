@@ -58,6 +58,7 @@
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.45.4",
     "fflate": "^0.8.3",
+    "ffmpeg-static": "5.3.0",
     "jszip": "^3.10.2",
     "libphonenumber-js": "^1.13.15",
     "lucide-react": "^1.57.0",
@@ -108,5 +109,11 @@
     "tsx": "^4.23.15",
     "typescript": "^6",
     "vitest": "^5.0.5"
+  },
+  "optionalDependencies": {
+    "@ffprobe-installer/darwin-arm64": "5.0.1",
+    "@ffprobe-installer/darwin-x64": "5.1.0",
+    "@ffprobe-installer/linux-arm64": "5.2.0",
+    "@ffprobe-installer/linux-x64": "5.2.0"
   }
 }

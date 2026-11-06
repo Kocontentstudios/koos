@@ -5,7 +5,10 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   bundledRuntimeFiles,
+  COMPOSE_ROUTES,
   checkBuildOutput,
+  checkVideoBinaries,
+  videoBinaryFiles,
 } from "./check-build-output.mjs";
 
 /* The chunk names Turbopack 16.4 wrote when it bundled the render worker
@@ -87,5 +90,148 @@ describe("checkBuildOutput", () => {
       path.join(tmpdir(), "koos-no-such-build-dir"),
     );
     expect(result.ok).toBe(false);
+  });
+});
+
+describe("checkVideoBinaries", () => {
+  let dir;
+  afterEach(async () => {
+    if (dir) await rm(dir, { recursive: true, force: true });
+  });
+
+  const PNPM = "../../../../../../node_modules/.pnpm";
+  const TRACED = [
+    `${PNPM}/ffmpeg-static@5.3.0/node_modules/ffmpeg-static/ffmpeg`,
+    `${PNPM}/@ffprobe-installer+linux-x64@5.2.0/node_modules/@ffprobe-installer/linux-x64/ffprobe`,
+  ];
+  const LINUX = { platform: "linux", arch: "x64" };
+
+  /* A build root with the binaries installed and a server dir whose
+     compose routes trace `traced`. */
+  async function build({
+    traced = TRACED,
+    routes = ["api/jobs/[id]"],
+    chunks = {},
+    installed = true,
+  } = {}) {
+    dir = await mkdtemp(path.join(tmpdir(), "koos-video-check-"));
+    const server = path.join(dir, ".next/server");
+    for (const route of routes) {
+      const nft = path.join(server, "app", route, "route.js.nft.json");
+      await mkdir(path.dirname(nft), { recursive: true });
+      await writeFile(nft, JSON.stringify({ version: 1, files: traced }));
+    }
+    for (const [file, text] of Object.entries(chunks)) {
+      await mkdir(path.dirname(path.join(server, file)), { recursive: true });
+      await writeFile(path.join(server, file), text);
+    }
+    if (installed) {
+      for (const file of [
+        "node_modules/ffmpeg-static/ffmpeg",
+        "node_modules/@ffprobe-installer/linux-x64/ffprobe",
+      ]) {
+        await mkdir(path.dirname(path.join(dir, file)), { recursive: true });
+        await writeFile(path.join(dir, file), "");
+      }
+    }
+    return { server, root: dir };
+  }
+
+  it("passes a build whose compose routes ship both binaries", async () => {
+    const { server, root } = await build({
+      routes: ["api/jobs/[id]", "api/video/generate"],
+    });
+    expect(await checkVideoBinaries(server, { root, ...LINUX })).toEqual({
+      ok: true,
+      problems: [],
+    });
+  });
+
+  it("fails a job route that does not trace ffprobe, naming the include", async () => {
+    const { server, root } = await build({ traced: [TRACED[0]] });
+    const result = await checkVideoBinaries(server, { root, ...LINUX });
+    expect(result.ok).toBe(false);
+    expect(result.problems).toEqual([
+      expect.stringMatching(
+        /^api\/jobs\/\[id\]: ffprobe is not traced .*outputFileTracingIncludes/,
+      ),
+    ]);
+  });
+
+  it("checks the generate route once it is built", async () => {
+    const { server, root } = await build({ routes: ["api/jobs/[id]"] });
+    const generate = path.join(
+      server,
+      "app/api/video/generate/route.js.nft.json",
+    );
+    await mkdir(path.dirname(generate), { recursive: true });
+    await writeFile(generate, JSON.stringify({ files: [] }));
+    const result = await checkVideoBinaries(server, { root, ...LINUX });
+    expect(result.problems).toHaveLength(2);
+    expect(result.problems[0]).toMatch(/^api\/video\/generate: ffmpeg/);
+  });
+
+  it("fails when the job route has no trace to check", async () => {
+    const { server, root } = await build({ routes: [] });
+    const result = await checkVideoBinaries(server, { root, ...LINUX });
+    expect(result.problems).toEqual([
+      expect.stringMatching(/api\/jobs\/\[id\]: no route.js.nft.json/),
+    ]);
+  });
+
+  it("fails when pnpm skipped the binaries' install scripts", async () => {
+    const { server, root } = await build({ installed: false });
+    const result = await checkVideoBinaries(server, { root, ...LINUX });
+    expect(result.ok).toBe(false);
+    expect(result.problems.join("\n")).toMatch(
+      /ffmpeg-static\/ffmpeg is missing.*allowBuilds/,
+    );
+  });
+
+  it("fails a build that bundled ffmpeg-static as a module", async () => {
+    const chunk = "chunks/ssr/node_modules_ffmpeg-static_index_abc._.js";
+    const { server, root } = await build({
+      chunks: {
+        [chunk]: `const {"binary-path-env-var":a,"executable-base-name":b}=pkg[pkg.name]`,
+      },
+    });
+    const result = await checkVideoBinaries(server, { root, ...LINUX });
+    expect(result.problems).toEqual([
+      expect.stringMatching(/bundled as a module.*binaryPath\("ffmpeg"\)/),
+    ]);
+  });
+});
+
+describe("next.config.ts", () => {
+  /* The keys are route globs: Turbopack 16.4.1 dropped every include
+     keyed "/api/jobs/[id]" because [id] is a character class. */
+  const escaped = (route) => route.replace(/[[\]]/g, "\\$&");
+
+  it("traces the binaries into every compose route the check reads", async () => {
+    const { default: config } = await import("../next.config.ts");
+    for (const { route } of COMPOSE_ROUTES) {
+      const includes =
+        config.outputFileTracingIncludes[escaped(`/${route}`)] ?? [];
+      expect(includes).toContain("./node_modules/ffmpeg-static/ffmpeg");
+      expect(includes).toContain("./node_modules/@ffprobe-installer/*/ffprobe");
+      expect(includes).toContain("./src/lib/design/render/satori-worker.cjs");
+    }
+  });
+
+  it("escapes every dynamic segment in its include keys", async () => {
+    const { default: config } = await import("../next.config.ts");
+    for (const key of Object.keys(config.outputFileTracingIncludes)) {
+      expect(key.replace(/\\[[\]]/g, "")).not.toMatch(/[[\]]/);
+    }
+    expect(Object.keys(config.outputFileTracingIncludes)).toContain(
+      "/api/jobs/\\[id\\]",
+    );
+  });
+
+  it("names the files the check looks for", () => {
+    expect(videoBinaryFiles("linux", "x64").map((b) => b.file)).toEqual([
+      "node_modules/ffmpeg-static/ffmpeg",
+      "node_modules/@ffprobe-installer/linux-x64/ffprobe",
+    ]);
   });
 });

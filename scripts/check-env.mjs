@@ -6,6 +6,7 @@
  *   - AI provider  : the configured provider's API key is present and valid
  *   - Cloudflare R2 : credentials present + bucket reachable (HeadBucket)
  *   - Public env   : no NEXT_PUBLIC_* variable set that the code never reads
+ *   - Video        : the ffmpeg and ffprobe binaries are installed and run
  * Google OAuth is checked as a WARNING (presence only) — sign-in still works
  * with email/password if it's absent.
  *
@@ -14,10 +15,16 @@
  * Escape hatches (use sparingly, e.g. offline CI):
  *   SKIP_PREFLIGHT=1   bypass everything
  *   SKIP_DB_CHECK=1    SKIP_AI_CHECK=1   SKIP_R2_CHECK=1   AI_SKIP_PING=1
- *   SKIP_PUBLIC_ENV_CHECK=1
+ *   SKIP_PUBLIC_ENV_CHECK=1   SKIP_VIDEO_CHECK=1
  */
 
+import { spawnSync } from "node:child_process";
 import postgres from "postgres";
+import {
+  BINARY_ENV,
+  binaryPath,
+  runnableBinary,
+} from "../src/lib/video/compose/binaries.mjs";
 import {
   describeOrphan,
   findMissing,
@@ -432,6 +439,39 @@ async function checkPublicEnv() {
   failures.push("public-env");
 }
 
+// ── Video binaries (ffmpeg, ffprobe) ─────────────────────────────────
+
+/* A hard gate even with FEATURE_KO_VIDEO off: the binaries are ordinary
+   dependencies, and a missing one means pnpm skipped their install scripts
+   (allowBuilds in pnpm-workspace.yaml), which no later step would notice. */
+async function checkVideoBinaries() {
+  if (process.env.SKIP_VIDEO_CHECK === "1")
+    return warn("Video binary check skipped.");
+  for (const name of ["ffmpeg", "ffprobe"]) {
+    let path;
+    try {
+      path = await runnableBinary(name);
+    } catch (e) {
+      bad(`Video: ${e.message}`);
+      failures.push("video");
+      continue;
+    }
+    const run = spawnSync(path, ["-version"], {
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    const version = run.stdout?.split("\n")[0]?.trim();
+    if (run.status !== 0 || !version?.startsWith(`${name} version`)) {
+      bad(
+        `Video: ${binaryPath(name)} did not run (${run.error?.message ?? `exit ${run.status}`}). Reinstall, or set ${BINARY_ENV[name]}.`,
+      );
+      failures.push("video");
+      continue;
+    }
+    ok(`Video: ${version.split(" ").slice(0, 3).join(" ")}.`);
+  }
+}
+
 // ── run ──────────────────────────────────────────────────────────────
 
 console.log("Running deploy preflight…\n");
@@ -441,6 +481,7 @@ await checkAi();
 await checkR2();
 checkGoogle();
 await checkSmtp();
+await checkVideoBinaries();
 
 console.log("");
 if (failures.length) {

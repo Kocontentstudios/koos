@@ -14,9 +14,11 @@
  * its root as an argument, so the whole module is testable.
  */
 
-import { readdir, readFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { access, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { binaryRelativePath } from "../src/lib/video/compose/binaries.mjs";
 
 /* Files loaded by path at run time (new Worker, child_process). A built
    chunk named after one means the bundler took it for its own. */
@@ -89,15 +91,112 @@ export async function checkBuildOutput(serverDir) {
   return { ok: problems.length === 0, problems };
 }
 
+/* ── KO video: ffmpeg and ffprobe ─────────────────────────────────────
+
+   Both are spawned from a path at run time (src/lib/video/compose/
+   binaries.mjs), the same shape of dependency as the render worker: the
+   build passes and the tests pass whether or not the file reaches the
+   function. So the route traces are read for them, and a chunk holding
+   ffmpeg-static's own module code means someone imported it, which yields
+   a __dirname path that points at nothing once bundled. */
+
+/** Routes that compose video. The job poll is where every product clip
+ *  and slideshow is finished, so it is required; the generate route is
+ *  checked once it exists. */
+export const COMPOSE_ROUTES = [
+  { route: "api/jobs/[id]", required: true },
+  { route: "api/video/generate", required: false },
+];
+
+/* A string only ffmpeg-static's index.js holds: it reads its binary's name
+   from package.json["ffmpeg-static"]["executable-base-name"]. */
+export const BUNDLED_BINARY_MODULE = "executable-base-name";
+
+export function videoBinaryFiles(
+  platform = process.platform,
+  arch = process.arch,
+) {
+  return ["ffmpeg", "ffprobe"].map((name) => ({
+    name,
+    file: binaryRelativePath(name, platform, arch),
+  }));
+}
+
+async function readTrace(serverDir, route) {
+  const file = path.join(serverDir, "app", route, "route.js.nft.json");
+  try {
+    return JSON.parse(await readFile(file, "utf8")).files ?? [];
+  } catch {
+    return null;
+  }
+}
+
+export async function checkVideoBinaries(
+  serverDir,
+  {
+    root = process.cwd(),
+    platform = process.platform,
+    arch = process.arch,
+  } = {},
+) {
+  const problems = [];
+  const binaries = videoBinaryFiles(platform, arch);
+
+  for (const { name, file } of binaries) {
+    try {
+      await access(path.join(root, file), constants.R_OK);
+    } catch {
+      problems.push(
+        `${file} is missing: ${name} was not installed. pnpm runs its install script only when pnpm-workspace.yaml allowBuilds lists the package.`,
+      );
+    }
+  }
+
+  for (const { route, required } of COMPOSE_ROUTES) {
+    const traced = await readTrace(serverDir, route);
+    if (traced === null) {
+      if (required)
+        problems.push(
+          `${route}: no route.js.nft.json, so whether it ships ffmpeg cannot be checked.`,
+        );
+      continue;
+    }
+    for (const { name, file } of binaries) {
+      const suffix = file.replace(/^node_modules\//, "");
+      if (!traced.some((entry) => entry.endsWith(suffix)))
+        problems.push(
+          `${route}: ${name} is not traced into the function; list ./${file} in next.config.ts outputFileTracingIncludes for it.`,
+        );
+    }
+  }
+
+  const files = await listFiles(serverDir);
+  for (const file of files) {
+    if (!/\.(?:c|m)?js$/.test(file)) continue;
+    const text = await readFile(path.join(serverDir, file), "utf8").catch(
+      () => "",
+    );
+    if (text.includes(BUNDLED_BINARY_MODULE))
+      problems.push(
+        `${file}: ffmpeg-static was bundled as a module; its path is computed from __dirname and is wrong once bundled. Spawn binaryPath("ffmpeg") from src/lib/video/compose/binaries.mjs instead.`,
+      );
+  }
+
+  return { ok: problems.length === 0, problems };
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const serverDir = path.resolve(process.argv[2] ?? ".next/server");
-  const { ok, problems } = await checkBuildOutput(serverDir);
+  const build = await checkBuildOutput(serverDir);
+  const video = await checkVideoBinaries(serverDir);
+  const ok = build.ok && video.ok;
+  const problems = [...build.problems, ...video.problems];
   if (!ok) {
     for (const problem of problems)
       console.error(`check-build-output: ${problem}`);
     process.exit(1);
   }
   console.log(
-    "check-build-output: no run-time file was bundled, no unresolved require",
+    "check-build-output: no run-time file was bundled, no unresolved require, ffmpeg and ffprobe ship with every compose route",
   );
 }
