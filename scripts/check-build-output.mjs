@@ -100,12 +100,13 @@ export async function checkBuildOutput(serverDir) {
    ffmpeg-static's own module code means someone imported it, which yields
    a __dirname path that points at nothing once bundled. */
 
-/** Routes that compose video. The job poll is where every product clip
- *  and slideshow is finished, so it is required; the generate route is
- *  checked once it exists. */
+/** Routes that compose video: the job poll, where every product clip and
+ *  slideshow is finished, and the generate route, whose after() runs a
+ *  slideshow's first slice (src/lib/video/job/run.ts). Both must ship the
+ *  binaries. */
 export const COMPOSE_ROUTES = [
   { route: "api/jobs/[id]", required: true },
-  { route: "api/video/generate", required: false },
+  { route: "api/video/generate", required: true },
 ];
 
 /* A string only ffmpeg-static's index.js holds: it reads its binary's name

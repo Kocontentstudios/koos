@@ -27,9 +27,13 @@ afterAll(closeRenderPool);
 
 const plan = { ...twoSecondPlan(), overlays: OVERLAY_TIMINGS };
 
-async function render(aspect: VideoAspect, withLogo = true) {
+async function render(
+  aspect: VideoAspect,
+  withLogo = true,
+  endCardContact: string | null = null,
+) {
   return renderVideoOverlay(
-    { context: fixtureContext(), plan, aspect },
+    { context: fixtureContext(), plan, aspect, endCardContact },
     { loadLogo: async () => (withLogo ? fixtureLogo() : null) },
   );
 }
@@ -135,9 +139,56 @@ describe("renderVideoOverlay", () => {
         context: fixtureContext(),
         plan: { ...plan, headline: "  " },
         aspect: "9:16",
+        endCardContact: null,
       },
       { loadLogo: async () => null },
     );
     expect(spec.layers.map((l) => l.role)).toEqual(["end-card"]);
   }, 30_000);
+
+  /* Addendum F: the line under the pill is the owner's contact, verbatim,
+     or nothing. The fixture brand has a website, which must never fill the
+     line on code's own choice (owner-contact round 1 B12). */
+  describe("the end card's contact line", () => {
+    const endCard = async (
+      endCardContact: string | null,
+      websiteUrl?: string | null,
+    ) => {
+      const context =
+        websiteUrl === undefined
+          ? fixtureContext()
+          : fixtureContext({ websiteUrl });
+      const spec = await renderVideoOverlay(
+        { context, plan, aspect: "9:16", endCardContact },
+        { loadLogo: async () => fixtureLogo() },
+      );
+      return layer(spec, "end-card");
+    };
+    const differingPixels = (a: DecodedPng, b: DecodedPng) => {
+      let n = 0;
+      for (let i = 0; i < a.pixels.length; i += 4)
+        if (Math.abs(a.pixels[i] - b.pixels[i]) > 8) n += 1;
+      return n;
+    };
+
+    it("draws the owner's contact under the pill", async () => {
+      const none = await endCard(null);
+      const withContact = await endCard("WhatsApp 0809 111 2222");
+      expect(differingPixels(none, withContact)).toBeGreaterThan(500);
+    }, 30_000);
+
+    it("never prints the brand's website when the owner chose none", async () => {
+      const none = await endCard(null, "https://www.millepatisserie.co/");
+      const noWebsite = await endCard(null, null);
+      const blank = await endCard("   ", "https://www.millepatisserie.co/");
+      expect(differingPixels(none, noWebsite)).toBe(0);
+      expect(differingPixels(blank, noWebsite)).toBe(0);
+    }, 30_000);
+
+    it("prints a web address only when it is the owner's contact", async () => {
+      const none = await endCard(null);
+      const site = await endCard("millepatisserie.co");
+      expect(differingPixels(none, site)).toBeGreaterThan(200);
+    }, 30_000);
+  });
 });

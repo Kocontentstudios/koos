@@ -95,6 +95,10 @@ const nextConfig: NextConfig = {
     [routeKey("/api/design/generations/[id]/regenerate-frame")]: RENDER_FILES,
     [routeKey("/api/jobs/[id]")]: COMPOSE_FILES,
     [routeKey("/api/video/generate")]: COMPOSE_FILES,
+    /* The gallery bundles the job wiring for its sweep, which reaches the
+       satori measurer the end-card contact is checked with; it never
+       composes, so it carries no binaries. */
+    [routeKey("/api/video/generations")]: RENDER_FILES,
   },
   images: {
     remotePatterns: r2Host ? [{ protocol: "https", hostname: r2Host }] : [],

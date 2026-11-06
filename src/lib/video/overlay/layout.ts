@@ -247,7 +247,7 @@ export function logoBugLayout(
 /* ---------------------------------------------------------- end card */
 
 export interface EndCardLayout {
-  /** The block that holds logo, CTA and URL, centred in the safe box. */
+  /** The block that holds logo, CTA and the owner's contact, centred in the safe box. */
   content: Box;
   logo: { width: number; height: number } | null;
   brandNameSize: number;
@@ -287,20 +287,4 @@ export function endCardLayout(
     urlSize: Math.round(38 * u),
     gap: Math.round(56 * u),
   };
-}
-
-/** A brand's website as an end card shows it: no scheme, no www, no
- *  trailing slash. Null for anything that is not a web address. */
-export function displayDomain(url: string | null | undefined): string | null {
-  const raw = url?.trim();
-  if (!raw) return null;
-  try {
-    const parsed = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
-    if (!parsed.hostname.includes(".")) return null;
-    const host = parsed.hostname.replace(/^www\./i, "");
-    const path = parsed.pathname.replace(/\/+$/, "");
-    return `${host}${path}`.slice(0, 40);
-  } catch {
-    return null;
-  }
 }

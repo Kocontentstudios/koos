@@ -110,7 +110,7 @@ describe("checkVideoBinaries", () => {
      compose routes trace `traced`. */
   async function build({
     traced = TRACED,
-    routes = ["api/jobs/[id]"],
+    routes = ["api/jobs/[id]", "api/video/generate"],
     chunks = {},
     installed = true,
   } = {}) {
@@ -148,17 +148,21 @@ describe("checkVideoBinaries", () => {
   });
 
   it("fails a job route that does not trace ffprobe, naming the include", async () => {
-    const { server, root } = await build({ traced: [TRACED[0]] });
+    const { server, root } = await build({
+      traced: [TRACED[0]],
+      routes: ["api/jobs/[id]"],
+    });
     const result = await checkVideoBinaries(server, { root, ...LINUX });
     expect(result.ok).toBe(false);
     expect(result.problems).toEqual([
       expect.stringMatching(
         /^api\/jobs\/\[id\]: ffprobe is not traced .*outputFileTracingIncludes/,
       ),
+      expect.stringMatching(/^api\/video\/generate: no route.js.nft.json/),
     ]);
   });
 
-  it("checks the generate route once it is built", async () => {
+  it("fails a generate route that does not trace the binaries", async () => {
     const { server, root } = await build({ routes: ["api/jobs/[id]"] });
     const generate = path.join(
       server,
@@ -171,11 +175,22 @@ describe("checkVideoBinaries", () => {
     expect(result.problems[0]).toMatch(/^api\/video\/generate: ffmpeg/);
   });
 
+  /* The slideshow's first slice composes in the generate route's after(),
+     so a build without that route's trace cannot say it ships ffmpeg. */
+  it("fails when the generate route has no trace to check", async () => {
+    const { server, root } = await build({ routes: ["api/jobs/[id]"] });
+    const result = await checkVideoBinaries(server, { root, ...LINUX });
+    expect(result.problems).toEqual([
+      expect.stringMatching(/api\/video\/generate: no route.js.nft.json/),
+    ]);
+  });
+
   it("fails when the job route has no trace to check", async () => {
     const { server, root } = await build({ routes: [] });
     const result = await checkVideoBinaries(server, { root, ...LINUX });
     expect(result.problems).toEqual([
       expect.stringMatching(/api\/jobs\/\[id\]: no route.js.nft.json/),
+      expect.stringMatching(/api\/video\/generate: no route.js.nft.json/),
     ]);
   });
 

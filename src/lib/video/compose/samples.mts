@@ -147,7 +147,7 @@ for (const aspect of ["9:16", "1:1", "16:9"] as VideoAspect[]) {
   const workDir = join(out, `work-${aspect.replace(":", "x")}`);
   await mkdir(workDir, { recursive: true });
   const overlay = await renderVideoOverlay(
-    { context, plan, aspect },
+    { context, plan, aspect, endCardContact: "WhatsApp 0809 111 2222" },
     { loadLogo: async () => logo },
   );
   for (const layer of overlay.layers)

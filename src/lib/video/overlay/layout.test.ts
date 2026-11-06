@@ -3,7 +3,6 @@ import { VIDEO_ASPECTS } from "@/lib/ai/video/types";
 import { MIN_CONTRAST_RATIO, resolvePalette } from "@/lib/design/palette";
 import { VIDEO_DIMENSIONS, VIDEO_SAFE_AREA } from "@/lib/video/contract";
 import {
-  displayDomain,
   endCardLayout,
   HEADLINE_MAX_LINES,
   headlineLayout,
@@ -171,18 +170,5 @@ describe("AA over any clip", () => {
     expect(
       worstCaseContrast(colours.ctaText, colours.ctaFill, 1),
     ).toBeGreaterThanOrEqual(MIN_CONTRAST_RATIO);
-  });
-});
-
-describe("displayDomain", () => {
-  it.each([
-    ["https://www.millepatisserie.co/", "millepatisserie.co"],
-    ["millepatisserie.co", "millepatisserie.co"],
-    ["http://shop.example.com/lagos/", "shop.example.com/lagos"],
-    ["not a url", null],
-    ["", null],
-    [null, null],
-  ])("%s -> %s", (input, expected) => {
-    expect(displayDomain(input)).toBe(expected);
   });
 });

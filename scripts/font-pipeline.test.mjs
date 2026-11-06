@@ -22,7 +22,6 @@ import { describe, expect, it } from "vitest";
 import nextConfig from "../next.config.ts";
 import { buildFont } from "../src/lib/design/render/font-fixtures.ts";
 import { FONT_DIR as RUNTIME_FONT_DIR } from "../src/lib/design/render/fonts.ts";
-import { COMPOSE_ROUTES } from "./check-build-output.mjs";
 import {
   FACES,
   main,
@@ -199,11 +198,6 @@ const WORKER_FILES = new Set([
    character class and dropped the route's includes. Compared here as the
    route paths they match. */
 const routeOfKey = (key) => key.replace(/\\([[\]])/g, "$1");
-/* A compose route the job unit (V3) has not built yet keeps its key so the
-   binaries ship the day it lands; check-build-output.mjs checks it then. */
-const PENDING_COMPOSE_ROUTES = COMPOSE_ROUTES.filter((r) => !r.required).map(
-  (r) => `/${r.route}`,
-);
 const allIncludes = Object.fromEntries(
   Object.entries(nextConfig.outputFileTracingIncludes ?? {}).map(
     ([key, globs]) => [routeOfKey(key), globs],
@@ -307,13 +301,7 @@ describe("the deploy force-includes every route that renders", () => {
     /* Both directions matter. A key naming a route that does not render means
        the fonts ship nowhere useful; a rendering route with no key means that
        function falls back to Google, which is the original defect. */
-    const rendering = await renderingRoutes();
-    expect(
-      tracedRoutes(includes).filter(
-        (route) =>
-          rendering.includes(route) || !PENDING_COMPOSE_ROUTES.includes(route),
-      ),
-    ).toEqual(rendering);
+    expect(tracedRoutes(includes)).toEqual(await renderingRoutes());
   });
 
   /* The two assertions above must be satisfiable together. Requiring a key per

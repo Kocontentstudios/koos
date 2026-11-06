@@ -43,7 +43,12 @@ beforeAll(async () => {
     overlays.set(
       aspect,
       await renderVideoOverlay(
-        { context: fixtureContext(), plan: twoSecondPlan(), aspect },
+        {
+          context: fixtureContext(),
+          plan: twoSecondPlan(),
+          aspect,
+          endCardContact: "WhatsApp 0809 111 2222",
+        },
         { loadLogo: async () => fixtureLogo() },
       ),
     );

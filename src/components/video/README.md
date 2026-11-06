@@ -50,8 +50,8 @@ line under it, or nothing.
 This follows ownerContact round 1's B11 and B12 fix, which is a V2/V3/V4
 contract change: the contact leaves the pill for V2-b's second line (the
 `domain` slot), and that line holds `endCardContact` or nothing, never
-`brand.websiteUrl`. Until V2 and V3 land that change and CONTRACT.md records
-it, this preview describes the agreed end card, not today's V2-b.
+`brand.websiteUrl`. CONTRACT.md records it and V2's `overlay/render.ts` draws
+it, so this preview matches the rendered end card.
 
 The client never judges shape or fit beyond the contract's 40 characters
 (`maxLength`): the route does both, in the brand's own font for the chosen

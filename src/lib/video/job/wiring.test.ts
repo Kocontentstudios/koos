@@ -54,11 +54,43 @@ import {
 beforeEach(() => vi.clearAllMocks());
 
 describe("the integration seam", () => {
-  it("offers no provider and no composer until V1 and V2 are wired", async () => {
+  it("offers V1's configured adapters in AI_VIDEO_PROVIDERS order", () => {
+    expect(resolveConfiguredVideoAdapters({})).toEqual([]);
     expect(
-      resolveConfiguredVideoAdapters({ GOOGLE_GENERATIVE_AI_API_KEY: "k" }),
-    ).toEqual([]);
-    expect(await loadVideoComposer()).toBeNull();
+      resolveConfiguredVideoAdapters({ GOOGLE_GENERATIVE_AI_API_KEY: "k" }).map(
+        (a) => a.id,
+      ),
+    ).toEqual(["google"]);
+    expect(
+      resolveConfiguredVideoAdapters({
+        GOOGLE_GENERATIVE_AI_API_KEY: "k",
+        OPENAI_API_KEY: "k",
+        AI_VIDEO_PROVIDERS: "openai,google",
+      }).map((a) => a.id),
+    ).toEqual(["openai", "google"]);
+  });
+
+  it("an empty OpenAI key leaves Sora out rather than failing on submit", () => {
+    expect(
+      resolveConfiguredVideoAdapters({
+        GOOGLE_GENERATIVE_AI_API_KEY: "k",
+        OPENAI_API_KEY: "",
+      }).map((a) => a.id),
+    ).toEqual(["google"]);
+  });
+
+  it("hands the job V2's real composer, every function the job calls", async () => {
+    const compose = await import("@/lib/video/compose");
+    const composer = await loadVideoComposer();
+    expect(composer).toEqual({
+      squareCrop: compose.squareCrop,
+      composeVideo: compose.composeVideo,
+      composeSlideshow: compose.composeSlideshow,
+      renderVideoOverlay: compose.renderVideoOverlay,
+      probeVideo: compose.probeVideo,
+      extractFrames: compose.extractFrames,
+    });
+    for (const fn of Object.values(composer)) expect(fn).toBeTypeOf("function");
   });
 });
 

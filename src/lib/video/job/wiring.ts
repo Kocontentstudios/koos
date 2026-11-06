@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { resolveVideoProviders } from "@/lib/ai/video";
 import type { VideoAdapter, VideoEnv } from "@/lib/ai/video/types";
 import {
   getDesignSet,
@@ -33,21 +34,26 @@ import { VideoJobFailure } from "./failure";
 import { judgeFrameAgainstPhoto } from "./fidelity-judge";
 import { MAX_CLIP_BYTES } from "./run";
 
-/* The integration seam. V1 (src/lib/ai/video, resolveVideoProviders) and
-   V2 (src/lib/video/compose, slideshow, overlay) are built on their own
-   branches against the contract and merge into feat/ko-video beside this
-   unit; nothing here may import them before they exist. Until they are
-   wired, no provider is offered, so POST /api/video/generate answers
-   not_configured and no paid clip can start, and a slideshow fails as
-   "compose", ours. Integration replaces exactly these two functions. */
+/** V1's registry: configured adapters in AI_VIDEO_PROVIDERS order. */
 export function resolveConfiguredVideoAdapters(
-  _env: VideoEnv = process.env,
+  env: VideoEnv = process.env,
 ): VideoAdapter[] {
-  return [];
+  return resolveVideoProviders(env);
 }
 
-export async function loadVideoComposer(): Promise<VideoComposer | null> {
-  return null;
+/* Imported on first use, not at module load: the gallery route bundles this
+   file for its sweep and never composes, so it need not load the ffmpeg
+   runner or the overlay renderer to answer. */
+export async function loadVideoComposer(): Promise<VideoComposer> {
+  const compose = await import("@/lib/video/compose");
+  return {
+    squareCrop: compose.squareCrop,
+    composeVideo: compose.composeVideo,
+    composeSlideshow: compose.composeSlideshow,
+    renderVideoOverlay: compose.renderVideoOverlay,
+    probeVideo: compose.probeVideo,
+    extractFrames: compose.extractFrames,
+  };
 }
 
 const CLIP_FETCH_TIMEOUT_MS = 60_000;

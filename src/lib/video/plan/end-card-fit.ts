@@ -6,12 +6,8 @@ import {
 } from "@/lib/design/document/fit";
 import { createRendererMeasurer } from "@/lib/design/document/measure";
 import { type BrandFontUrls, loadBrandFonts } from "@/lib/design/render/fonts";
-import {
-  VIDEO_DIMENSIONS,
-  VIDEO_LIMITS,
-  VIDEO_SAFE_AREA,
-  type VideoAspect,
-} from "@/lib/video/contract";
+import { VIDEO_LIMITS, type VideoAspect } from "@/lib/video/contract";
+import { endCardLayout } from "@/lib/video/overlay/layout";
 import type { EndCardFit } from "./owner-contact";
 
 /**
@@ -29,57 +25,43 @@ import type { EndCardFit } from "./owner-contact";
  * wider than its box wraps, and a phone number wrapped over two lines is
  * not one a buyer can read off a video.
  *
- * The measure is the design renderer's own: fitText (design/document/fit.ts,
- * the same module on video/V2-b) over a satori-backed TextMeasurer, so the
- * judgement is satori's layout of the brand's real face, not a per-character
- * estimate. The boxes are V2-b's layout numbers below, pinned by
- * end-card-fit.test.ts; when V2-b lands on feat/ko-video this reads its
- * endCardLayout and safeBox instead.
+ * The measure is the design renderer's own: fitText (design/document/fit.ts)
+ * over a satori-backed TextMeasurer, so the judgement is satori's layout of
+ * the brand's real face, not a per-character estimate. The boxes are read
+ * from V2's own endCardLayout and safeBox, so the check and the drawing
+ * cannot drift; end-card-fit.test.ts pins the numbers so a V2 layout change
+ * shows up here too.
  */
 
-/* V2-b overlay/layout.ts SAFE_AREAS[aspect].side. */
-const SAFE_SIDE: Record<VideoAspect, number> = {
-  "9:16": VIDEO_SAFE_AREA.side,
-  "1:1": VIDEO_SAFE_AREA.side,
-  "16:9": 0.05,
-};
-const CTA_SIZE = 60;
-const CTA_PAD_X = 68;
-const CONTACT_SIZE = 38;
+/* layers.tsx draws the pill at 600 and the contact line at 400. */
+const CTA_WEIGHT = 600;
+const CONTACT_WEIGHT = 400;
 const LINE_HEIGHT = 1.2;
 
 export interface EndCardLine {
   fontSize: number;
-  fontWeight: 400 | 600;
+  fontWeight: typeof CTA_WEIGHT | typeof CONTACT_WEIGHT;
   /** The width the line's text may take before it wraps, in pixels. */
   textWidth: number;
 }
 
-function endCardUnit(aspect: VideoAspect) {
-  const { width, height } = VIDEO_DIMENSIONS[aspect];
-  return {
-    u: Math.min(width, height) / 1080,
-    safeWidth: width - 2 * Math.round(SAFE_SIDE[aspect] * width),
-  };
-}
-
 /** The CTA pill: the model's action, nothing else. */
 export function endCardPill(aspect: VideoAspect): EndCardLine {
-  const { u, safeWidth } = endCardUnit(aspect);
+  const layout = endCardLayout(aspect, null);
   return {
-    fontSize: Math.round(CTA_SIZE * u),
-    fontWeight: 600,
-    textWidth: safeWidth - 2 * Math.round(CTA_PAD_X * u),
+    fontSize: layout.ctaSize,
+    fontWeight: CTA_WEIGHT,
+    textWidth: layout.content.width - 2 * layout.ctaPadX,
   };
 }
 
 /** The line under the pill: the owner's contact, or nothing. */
 export function endCardContactLine(aspect: VideoAspect): EndCardLine {
-  const { u, safeWidth } = endCardUnit(aspect);
+  const layout = endCardLayout(aspect, null);
   return {
-    fontSize: Math.round(CONTACT_SIZE * u),
-    fontWeight: 400,
-    textWidth: safeWidth,
+    fontSize: layout.urlSize,
+    fontWeight: CONTACT_WEIGHT,
+    textWidth: layout.content.width,
   };
 }
 

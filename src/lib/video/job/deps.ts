@@ -77,7 +77,7 @@ export interface VideoJobDeps {
   now(): number;
   enabled(): boolean;
   adapters(): VideoAdapter[];
-  /** Null until V2 is wired: composing then fails as ours ("compose"). */
+  /** Null means no composer could be loaded: composing fails as ours ("compose"). */
   composer(): Promise<VideoComposer | null>;
   db: {
     updateJob(

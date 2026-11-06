@@ -160,7 +160,7 @@ export function endCardLayer({
   ctaText,
   mark,
   brandName,
-  domain,
+  contact,
 }: {
   aspect: VideoAspect;
   layout: EndCardLayout;
@@ -171,7 +171,9 @@ export function endCardLayer({
   ctaText: string;
   mark: MarkArt | null;
   brandName: string;
-  domain: string | null;
+  /** The line under the pill: the owner's end-card contact, already held
+   *  to one line of it by the route and the job (plan/end-card-fit.ts). */
+  contact: string | null;
 }): ReactElement {
   const { content } = layout;
   const logo = layout.logo;
@@ -244,7 +246,7 @@ export function endCardLayer({
         >
           {cta}
         </div>
-        {domain ? (
+        {contact ? (
           <div
             style={{
               display: "flex",
@@ -255,7 +257,7 @@ export function endCardLayer({
               marginTop: Math.round(layout.gap * 0.6),
             }}
           >
-            {domain}
+            {contact}
           </div>
         ) : (
           <div style={{ display: "flex" }} />

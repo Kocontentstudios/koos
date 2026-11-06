@@ -25,7 +25,6 @@ import {
   type MarkArt,
 } from "./layers";
 import {
-  displayDomain,
   endCardLayout,
   headlineLayout,
   logoBugLayout,
@@ -116,7 +115,7 @@ export function overlayColours(palette: ResolvedPalette): OverlayColours {
 }
 
 export async function renderVideoOverlay(
-  { context, plan, aspect }: OverlayRenderInput,
+  { context, plan, aspect, endCardContact }: OverlayRenderInput,
   { loadLogo = defaultLoadLogo }: OverlayDeps = {},
 ): Promise<OverlaySpec> {
   const canvas = VIDEO_DIMENSIONS[aspect];
@@ -181,7 +180,9 @@ export async function renderVideoOverlay(
         ctaText: colours.ctaText,
         mark: logo ? endCardMark(logo, palette, colours.endAlpha) : null,
         brandName: brand.name,
-        domain: displayDomain(brand.websiteUrl),
+        /* The owner's own contact, verbatim, or no line at all. Never the
+           brand's website on code's own choice (Addendum F, B12). */
+        contact: endCardContact?.trim() || null,
       }),
     ),
   });

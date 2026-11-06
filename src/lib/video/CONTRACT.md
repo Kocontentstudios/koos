@@ -1,6 +1,6 @@
 # KO video (PR 2) contract
 
-The rubric is `/tmp/feat-video/critique/rubric.md` (frozen). The plan is `~/.claude/plans/piped-squishing-thompson.md`, section "PR 2". Types and constants live in two files:
+The rubric is `~/.cache/koos-critique/feat-video/critique/rubric.md` (frozen). The plan is `~/.claude/plans/piped-squishing-thompson.md`, section "PR 2". Types and constants live in two files:
 
 - `src/lib/ai/video/types.ts`: the provider adapter.
 - `src/lib/video/contract.ts`: everything else (plan, compose, job, rows, routes, quota, usage).
@@ -28,7 +28,7 @@ What each unit provides to the others:
   - `composeVideo(input: ComposeInput): Promise<ComposeResult>`
   - `composeSlideshow(input: SlideshowInput): Promise<SlideshowResult>`
   - `renderVideoOverlay(input: OverlayRenderInput): Promise<OverlaySpec>`
-  - The end card draws `plan.cta` in the pill and `input.endCardContact` on the line under it (V2-b's `domain` slot: `urlSize` 38 per 1080, weight 400, as wide as `safeBox`), verbatim. When `endCardContact` is null there is no second line. The renderer never fills that line from the brand: no `brand.websiteUrl`, no `displayDomain` (Addendum F, owner-contact round 1 B12). This is a V2 obligation from the owner-contact contract change; V2-b's `overlay/render.ts` passes `displayDomain(brand.websiteUrl)` today and must change at merge.
+  - The end card draws `plan.cta` in the pill and `input.endCardContact` on the line under it (V2-b's `domain` slot: `urlSize` 38 per 1080, weight 400, as wide as `safeBox`), verbatim. When `endCardContact` is null there is no second line. The renderer never fills that line from the brand: no `brand.websiteUrl`, no `displayDomain` (Addendum F, owner-contact round 1 B12). `overlay/render.ts` does this; `overlay/render.smoke.test.ts` holds it.
   - ffmpeg and ffprobe are spawned as run-time files. Never import them as modules (see `scripts/check-build-output.mjs`).
 - **V3** owns `planVideo` / `validateVideoPlan`, `checkVideoQuota`, the job, and the routes. It calls V1 and V2 only through the signatures above.
   - The model never writes a contact. The `plan.cta` that V2 renders in the pill is the model's own contact-free action and nothing else. The owner's end-card contact is never joined to it: the job passes it as `OverlayRenderInput.endCardContact` and V2 prints it on the line under the pill. A phone number beside the CTA in the 60px pill did not fit on 9:16 and 1:1 and pushed the brief's action off the card (owner-contact round 1 B11).
