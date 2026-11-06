@@ -13,7 +13,8 @@ export type GenerationJobKind =
   | "strategy"
   | "calendar"
   | "design_brief"
-  | "design_render";
+  | "design_render"
+  | "video_render";
 
 /** Worker heartbeats every ~20s; 75s of silence = at least 3 missed beats. */
 export const CALENDAR_STALE_MS = 75 * 1000;
@@ -52,6 +53,18 @@ export function isSequenceJobInput(input: unknown): boolean {
   );
 }
 
+/** A KO video job (PR 2): its input carries `video`, the way `sequence`
+ *  marks a set. */
+export function isVideoJobInput(input: unknown): boolean {
+  if (!input || typeof input !== "object") return false;
+  const video = (input as { video?: unknown }).video;
+  return (
+    !!video &&
+    typeof video === "object" &&
+    typeof (video as { videoId?: unknown }).videoId === "string"
+  );
+}
+
 /**
  * Whether a job's work can continue from a checkpoint. A design_render job
  * is resumable only when it builds a set of frames (its input carries
@@ -62,6 +75,9 @@ export function isResumableJob(job: {
   input?: unknown;
 }): boolean {
   if (job.kind === "calendar") return true;
+  /* A video job parks its provider operation in its checkpoint and is moved
+     on by each poll, so it is resumable by construction. */
+  if (job.kind === "video_render") return isVideoJobInput(job.input);
   return job.kind === "design_render" && isSequenceJobInput(job.input);
 }
 

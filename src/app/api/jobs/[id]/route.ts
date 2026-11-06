@@ -13,11 +13,17 @@ import {
   isRegenerateFrameJobInput,
   isResumableJob,
   isSequenceJobInput,
+  isVideoJobInput,
   resolveStaleAction,
   resumeCountFrom,
   staleMsFor,
 } from "@/lib/jobs/stale";
 import { isUuid } from "@/lib/validation/uuid";
+import {
+  VIDEO_FAILURE_COPY as VIDEO_COPY,
+  type VideoJobFailureCode,
+} from "@/lib/video/contract";
+import { videoClaimIsEarly } from "@/lib/video/job/checkpoint";
 
 // Headroom for a resumed calendar or design-set slice kicked off via after().
 export const maxDuration = 300;
@@ -36,7 +42,20 @@ type PolledJob = NonNullable<Awaited<ReturnType<typeof getGenerationJobById>>>;
  * ones never drawn are marked failed, and a frame regenerate's new row is
  * marked failed, since nothing will come back to them.
  */
-async function failJob(job: PolledJob | ClaimedJob, error: string) {
+async function failJob(
+  job: PolledJob | ClaimedJob,
+  error: string,
+  videoCode: VideoJobFailureCode = "transient",
+) {
+  /* A video job is failed in its own words (VIDEO_FAILURE_COPY) and its
+     row settled, so the clip stops holding its quota unit (KO video H2). */
+  if (job.kind === "video_render") {
+    const { failVideoJobWith, productionVideoJobDeps } = await import(
+      "@/lib/video/job/route-glue"
+    );
+    await failVideoJobWith(job, videoCode, error, productionVideoJobDeps());
+    return;
+  }
   await updateGenerationJob(job.id, { status: "failed", error });
   if (
     job.kind === "design_render" &&
@@ -59,7 +78,7 @@ async function resumeIfStillAllowed(claimed: ClaimedJob, userId: string) {
     "manage_content",
   );
   if (!access.ok) {
-    await failJob(claimed, access.error);
+    await failJob(claimed, access.error, "access");
     return;
   }
   await resumeClaimedJob(claimed);
@@ -80,10 +99,39 @@ async function resumeClaimedJob(claimed: ClaimedJob) {
     await resumeDesignSequenceJob(claimed);
     return;
   }
+  if (claimed.kind === "video_render" && isVideoJobInput(claimed.input)) {
+    /* Loaded only here, like the set pipeline: ffmpeg and the overlay
+       renderer are needed by a video poll alone. */
+    const { runVideoJobSlice, productionVideoJobDeps } = await import(
+      "@/lib/video/job/route-glue"
+    );
+    await runVideoJobSlice(claimed, productionVideoJobDeps());
+    return;
+  }
   await updateGenerationJob(claimed.id, {
     status: "failed",
     error: RESUME_ERROR,
   });
+}
+
+/** What the poller is told a failed job's error is: a video job's owner
+ *  copy (VIDEO_FAILURE_COPY), never the raw access or stall text. */
+function failedError(
+  job: PolledJob,
+  error: string,
+  videoCode: VideoJobFailureCode,
+): string {
+  if (job.kind !== "video_render") return error;
+  return VIDEO_COPY[videoCode];
+}
+
+/* A video's player URLs are signed per request (SerializedVideo.url), so a
+   finished video job is answered from its row rather than the URLs signed
+   when it finished, which expire. */
+async function succeededResult(job: PolledJob): Promise<unknown> {
+  if (job.kind !== "video_render") return job.result;
+  const { freshVideoJobResult } = await import("@/lib/video/job/route-glue");
+  return (await freshVideoJobResult(job.result, job.brandId)) ?? job.result;
 }
 
 /** In-flight progress parked in the result column by executeGenerationJob. */
@@ -152,14 +200,31 @@ export async function GET(
       return Response.json({ error: access.error }, { status: access.status });
     }
     if (!access.ok) {
-      await failJob(job, access.error);
+      await failJob(job, access.error, "access");
       return Response.json({
         status: "failed",
         kind: job.kind,
         result: null,
-        error: access.error,
+        error: failedError(job, access.error, "access"),
       });
     }
+  }
+
+  /* A video job between provider checks is paused but not yet due one
+     (VIDEO_LIMITS.providerPollIntervalMs): claiming it would only park it
+     again, so the client's frequent polls cost one read each. */
+  if (
+    job.kind === "video_render" &&
+    isPausedForResume(job.result) &&
+    videoClaimIsEarly(job.result, Date.now())
+  ) {
+    return Response.json({
+      status: job.status,
+      kind: job.kind,
+      result: null,
+      error: null,
+      progress: progressFrom(job.result),
+    });
   }
 
   // A deliberately paused job is ready now — resume without waiting for it
@@ -193,7 +258,7 @@ export async function GET(
       status: "failed",
       kind: job.kind,
       result: null,
-      error: STALLED_ERROR,
+      error: failedError(job, STALLED_ERROR, "transient"),
     });
   }
 
@@ -222,7 +287,7 @@ export async function GET(
   return Response.json({
     status: job.status,
     kind: job.kind,
-    result: job.status === "succeeded" ? job.result : null,
+    result: job.status === "succeeded" ? await succeededResult(job) : null,
     error: job.status === "failed" ? job.error : null,
     progress: running ? progressFrom(job.result) : null,
   });

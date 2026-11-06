@@ -3,6 +3,7 @@ import {
   boolean,
   check,
   customType,
+  doublePrecision,
   foreignKey,
   index,
   integer,
@@ -155,6 +156,7 @@ export const usageKindEnum = pgEnum("usage_kind", [
   "calendar_generated",
   "design_ticket_created",
   "design_generated",
+  "video_generated",
 ]);
 
 export const designGenerationSourceEnum = pgEnum("design_generation_source", [
@@ -737,6 +739,69 @@ export const designSets = pgTable("design_sets", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
+export const videoKindEnum = pgEnum("video_kind", ["product", "slideshow"]);
+
+export const videoGenerationStatusEnum = pgEnum("video_generation_status", [
+  "pending",
+  "succeeded",
+  "failed",
+]);
+
+/** KO video (PR 2): one product clip or one carousel slideshow. The row is
+ *  created pending with its job, so a clip in flight holds its quota unit
+ *  (src/lib/video/quota.ts), and is settled once when the job ends. `error`
+ *  only ever holds VIDEO_FAILURE_COPY text, never the provider's words. */
+export const videoGenerations = pgTable(
+  "video_generations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    brandId: uuid("brand_id")
+      .notNull()
+      .references(() => brands.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** What the clip was made from: a photo, a brief, free words, a set. */
+    source: text("source", {
+      enum: ["photo", "brief", "prompt", "set"],
+    }).notNull(),
+    briefId: uuid("brief_id").references(() => designBriefs.id, {
+      onDelete: "set null",
+    }),
+    /** The design set (design_sets.id) a slideshow was made from. */
+    setId: uuid("set_id"),
+    kind: videoKindEnum("kind").notNull(),
+    /** VideoGenerationSpec (src/lib/video/contract.ts). */
+    spec: jsonb("spec").notNull(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    aspect: text("aspect").notNull(),
+    width: integer("width"),
+    height: integer("height"),
+    durationS: doublePrecision("duration_s"),
+    hasAudio: boolean("has_audio").notNull().default(false),
+    /** The owner's photo the clip started from (design-images/), if any. */
+    sourceImageKey: text("source_image_key"),
+    rawClipKey: text("raw_clip_key"),
+    videoKey: text("video_key"),
+    posterKey: text("poster_key"),
+    /** The provider's own mark on the clip, disclosed beside the player. */
+    watermark: text("watermark"),
+    status: videoGenerationStatusEnum("status").notNull().default("pending"),
+    error: text("error"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("video_generations_brand_created_idx").on(t.brandId, t.createdAt),
+    index("video_generations_set_id_idx").on(t.setId),
+    index("video_generations_brief_id_idx").on(t.briefId),
+    check(
+      "video_generations_kind_set_check",
+      sql`(${t.kind} = 'slideshow' AND ${t.setId} IS NOT NULL) OR (${t.kind} = 'product' AND ${t.setId} IS NULL)`,
+    ),
+  ],
+);
+
 export const designDeliverables = pgTable(
   "design_deliverables",
   {
@@ -817,6 +882,7 @@ export const generationJobKindEnum = pgEnum("generation_job_kind", [
   "calendar",
   "design_brief",
   "design_render",
+  "video_render",
 ]);
 
 export const generationJobStatusEnum = pgEnum("generation_job_status", [

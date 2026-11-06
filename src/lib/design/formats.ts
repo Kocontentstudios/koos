@@ -17,6 +17,7 @@
  */
 
 import { multiFrameEnabled } from "@/lib/design/multi-frame-flag";
+import { koVideoEnabled } from "@/lib/video/flag";
 
 export const DESIGN_FORMATS = [
   "social-post",
@@ -195,12 +196,31 @@ const PRESENTATION_AS_SET: FormatRules = {
     "A deck is a sequence of 16:9 slides on one master: the title slide states the subject, each slide after it makes one point, and the last slide carries the action. Every slide shares the palette, type and logo placement.",
 };
 
+/* With FEATURE_KO_VIDEO on, a motion brief is made as an 8-second product
+   clip with our brand overlay (KO video, PR 2), so the format stops saying
+   only a key frame can be offered. Off, it reads exactly as before. The
+   still pipeline reads this guidance too and, with generatable true, no
+   longer adds its "renders one still image" note, so the guidance itself
+   says what a still made from this brief is: the clip's cover, never the
+   clip (round-1 critic M5). */
+const MOTION_AS_VIDEO: FormatRules = {
+  headlineWords: 6,
+  multiPage: false,
+  generatable: true,
+  defaultDimensions: "1080x1920",
+  guidance:
+    "An 8-second vertical product clip read on a phone with the sound off as often as on: one continuous shot of the product, a six-word headline over the first seconds, and an end card that carries the action. The top 14% and bottom 20% of the frame belong to the platform's own buttons, so key copy stays clear of them. The clip itself is filmed by KO video from the product photo; a still design made from this brief is the clip's cover frame, one image of the product with the headline, and its copy never calls it a video or promises motion.",
+};
+
 export function formatRules(
   format: DesignFormat,
   env: Record<string, string | undefined> = process.env,
 ): FormatRules {
   if (format === "presentation" && multiFrameEnabled(env)) {
     return PRESENTATION_AS_SET;
+  }
+  if (format === "motion" && koVideoEnabled(env)) {
+    return MOTION_AS_VIDEO;
   }
   return RULES[format];
 }

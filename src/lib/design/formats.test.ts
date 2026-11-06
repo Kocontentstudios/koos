@@ -134,10 +134,47 @@ describe("presentation with sets of frames", () => {
     expect(on.defaultDimensions).toBe("1344x756");
   });
 
+  it("tells the still pipeline a still is the clip's cover, never the clip", () => {
+    const on = formatRules("motion", { FEATURE_KO_VIDEO: "1" });
+    expect(on.guidance).toMatch(/still design .* cover frame/);
+    expect(on.guidance).toMatch(/never calls it a video or promises motion/);
+  });
+
   it("changes no other format", () => {
     for (const format of DESIGN_FORMATS) {
       if (format === "presentation") continue;
       expect(formatRules(format, { FEATURE_MULTI_FRAME: "1" })).toEqual(
+        formatRules(format, {}),
+      );
+    }
+  });
+});
+
+/* KO video (PR 2): with FEATURE_KO_VIDEO on, a motion brief is made as a
+   product clip; off, the format reads exactly as it always has. */
+describe("motion with KO video", () => {
+  it("is generatable only with the flag on", () => {
+    expect(formatRules("motion", {}).generatable).toBe(false);
+    expect(formatRules("motion", { FEATURE_KO_VIDEO: "0" }).generatable).toBe(
+      false,
+    );
+    const on = formatRules("motion", { FEATURE_KO_VIDEO: "1" });
+    expect(on.generatable).toBe(true);
+    expect(on.multiPage).toBe(false);
+    expect(on.defaultDimensions).toBe("1080x1920");
+    expect(on.headlineWords).toBe(6);
+  });
+
+  it("tells the still pipeline a still is the clip's cover, never the clip", () => {
+    const on = formatRules("motion", { FEATURE_KO_VIDEO: "1" });
+    expect(on.guidance).toMatch(/still design .* cover frame/);
+    expect(on.guidance).toMatch(/never calls it a video or promises motion/);
+  });
+
+  it("changes no other format", () => {
+    for (const format of DESIGN_FORMATS) {
+      if (format === "motion") continue;
+      expect(formatRules(format, { FEATURE_KO_VIDEO: "1" })).toEqual(
         formatRules(format, {}),
       );
     }

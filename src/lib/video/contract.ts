@@ -88,6 +88,9 @@ export const VIDEO_LIMITS = {
   headlineChars: 42,
   headlineWords: 6,
   ctaChars: 28,
+  /** The owner's end-card contact: one phone number, handle, email or web
+   *  address, with an optional channel label ("WhatsApp 0809 111 2222"). */
+  endCardContactChars: 40,
   motionPromptChars: 1200,
   negativePromptChars: 400,
   /** A clip still pending this long after VideoOperation.submittedAt is
@@ -169,6 +172,11 @@ export interface PlanVideoInput {
   durationS: number;
   /** The product photo, so the planner writes motion for what is there. */
   image: VideoImageInput | null;
+  /** The owner's contact for the end card (Addendum F), already held to
+   *  checkEndCardContact. Printed verbatim on the end card's second line,
+   *  never in plan.cta; the planner only tells the model it is there. Null
+   *  or absent prints none. Never read from the brief. */
+  endCardContact?: string | null;
 }
 
 export interface PlanVideoResult {
@@ -208,6 +216,12 @@ export interface OverlayRenderInput {
   context: DesignContext;
   plan: VideoPlan;
   aspect: VideoAspect;
+  /** The end card's second line, under the CTA pill (V2-b's `domain` slot,
+   *  urlSize 38 per 1080, weight 400, safeBox wide): the owner's contact,
+   *  verbatim, already held to that line by the route and the job. Null
+   *  draws no second line. The renderer never fills it from the brand
+   *  (no brand.websiteUrl): Addendum F, round 1 B12. */
+  endCardContact: string | null;
 }
 
 /** A crop of the source clip, in its pixels. Even values throughout. */
@@ -296,6 +310,9 @@ export interface ProductVideoJobInput {
   briefId: string | null;
   /** Free-form words when there is no brief. */
   prompt: string | null;
+  /** The owner's contact for the end card, as typed (Addendum F). Absent
+   *  on jobs created before it existed; null or absent prints none. */
+  endCardContact?: string | null;
 }
 
 export interface SlideshowVideoJobInput {
@@ -368,7 +385,10 @@ export type VideoJobFailureCode =
   /** ffmpeg, ffprobe or the overlay render failed: ours. */
   | "compose"
   /** Access revoked mid-job. */
-  | "access";
+  | "access"
+  /** The owner's end-card contact no longer fits (the brand's font changed
+   *  after the route checked it). */
+  | "contact";
 
 /** Plain words for every failure (rubric H3). A transient or compose
  *  failure says so and never points at the owner's photo or words. Every
@@ -388,6 +408,8 @@ export const VIDEO_FAILURE_COPY: Record<VideoJobFailureCode, string> = {
   fidelity:
     "The video changed how your product looks, so we did not keep it. Nothing was charged. Please try again, or use a photo with the product clearly in view.",
   access: "You no longer have access to this workspace.",
+  contact:
+    "The contact on the end card cannot be printed on one line. Shorten it or leave it out, then try again. Nothing was charged.",
 };
 
 /** The trace every finished job logs once (rubric: measurable outcomes). */
@@ -478,6 +500,12 @@ export interface GenerateProductVideoBody {
   imageKey?: string;
   briefId?: string;
   prompt?: string;
+  /** "Contact on the end card", typed or confirmed by the owner (Addendum
+   *  F): one phone number, @handle (or a platform label and handle), email,
+   *  web address or wa.me link, optionally after a channel label, at most
+   *  VIDEO_LIMITS.endCardContactChars and one line of the end card's
+   *  contact line (under the CTA pill). Printed verbatim there. Absent or empty means no contact. */
+  endCardContact?: string;
 }
 
 /** POST /api/video/generate. A finished set as a slideshow. */
@@ -490,6 +518,34 @@ export interface GenerateSlideshowBody {
 export type GenerateVideoBody =
   | GenerateProductVideoBody
   | GenerateSlideshowBody;
+
+/** One contact the brand profile gives, for the form to prefill the end
+ *  card's contact from. `value` is what the end card would print. */
+export interface VideoBrandContact {
+  channel:
+    | "whatsapp"
+    | "phone"
+    | "email"
+    | "web"
+    | "handle"
+    | "instagram"
+    | "tiktok"
+    | "x"
+    | "facebook"
+    | "threads"
+    | "snapchat"
+    | "telegram"
+    | "youtube"
+    | "linkedin";
+  value: string;
+}
+
+/** GET /api/video/brand-contacts?brandId=. The brand profile's own
+ *  contacts (its website and the social and WhatsApp links among its
+ *  helpful links), best first. Empty when the profile gives none. */
+export interface VideoBrandContactsBody {
+  contacts: VideoBrandContact[];
+}
 
 /** 202. The client polls /api/jobs/[jobId]. */
 export interface GenerateVideoAccepted {

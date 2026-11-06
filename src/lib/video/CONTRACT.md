@@ -28,8 +28,15 @@ What each unit provides to the others:
   - `composeVideo(input: ComposeInput): Promise<ComposeResult>`
   - `composeSlideshow(input: SlideshowInput): Promise<SlideshowResult>`
   - `renderVideoOverlay(input: OverlayRenderInput): Promise<OverlaySpec>`
+  - The end card draws `plan.cta` in the pill and `input.endCardContact` on the line under it (V2-b's `domain` slot: `urlSize` 38 per 1080, weight 400, as wide as `safeBox`), verbatim. When `endCardContact` is null there is no second line. The renderer never fills that line from the brand: no `brand.websiteUrl`, no `displayDomain` (Addendum F, owner-contact round 1 B12). This is a V2 obligation from the owner-contact contract change; V2-b's `overlay/render.ts` passes `displayDomain(brand.websiteUrl)` today and must change at merge.
   - ffmpeg and ffprobe are spawned as run-time files. Never import them as modules (see `scripts/check-build-output.mjs`).
 - **V3** owns `planVideo` / `validateVideoPlan`, `checkVideoQuota`, the job, and the routes. It calls V1 and V2 only through the signatures above.
+  - The model never writes a contact. The `plan.cta` that V2 renders in the pill is the model's own contact-free action and nothing else. The owner's end-card contact is never joined to it: the job passes it as `OverlayRenderInput.endCardContact` and V2 prints it on the line under the pill. A phone number beside the CTA in the 60px pill did not fit on 9:16 and 1:1 and pushed the brief's action off the card (owner-contact round 1 B11).
+  - The end card's contact comes from the owner, never from the brief or the profile on code's own choice (Addendum F). It travels as `endCardContact` in `GenerateProductVideoBody`, `ProductVideoJobInput` and `PlanVideoInput`. Absent or empty means no contact.
+  - The route and the job accept it only if it is one contact (a phone number, an @handle or a platform label and handle, an email, a web address or a wa.me link, optionally after a channel label such as "WhatsApp" or "Call/WhatsApp", at most `VIDEO_LIMITS.endCardContactChars`) and it sets on one line of V2-b's end-card contact line (under the pill) for the job's aspect in the brand's own body face. Otherwise the route answers 400 `invalid` with a message that names "Contact on the end card", and the job fails with `contact`.
+  - The fit is `fitText` (`src/lib/design/document/fit.ts`) over the satori measurer, in the boxes V2-b's `overlay/layout.ts` gives the pill (the model's CTA) and the contact line (`src/lib/video/plan/end-card-fit.ts` `endCardPill` and `endCardContactLine`, pinned by its test). A V2 change to either must update it in the same commit.
+  - `GET /api/video/brand-contacts?brandId=` returns `VideoBrandContactsBody`: the profile's website and the social profile and wa.me links among its helpful links, for the form to prefill from. A post, reel, share or video link, a link labelled as someone else's, and a number or handle written in prose are never offered. See `src/lib/video/plan/README.md`.
+- **V4** shows the end card as two lines wherever it previews it: the CTA, and the owner's contact under it (or no second line). It never says the contact sits beside the CTA.
 - **V4** reads only `SerializedVideo`, `VideoProgress`, the route bodies and the error bodies.
 
 ## Job stages and poll transitions
@@ -79,6 +86,7 @@ A failed job writes no usage row and frees its quota reservation (the pending ro
 | Provider safety filter | `refused` | input | `.refused`: what to change |
 | Photo the provider cannot read | `invalid` | input | `.invalid` |
 | Plan still breaking its rules after one repair | `plan` | input | `.plan` |
+| The owner's end-card contact no longer fits one line (the brand's font changed after the route checked it) | `contact` | input | `.contact` |
 | Product changed in the clip (H7) | `fidelity` | ours | `.fidelity` |
 | Access revoked mid-job | `access` | n/a | `.access` |
 
@@ -93,7 +101,7 @@ The routes return these statuses:
 | Status | When | Body |
 | --- | --- | --- |
 | 404 | flag off | `{error: "Not found"}`, with no code |
-| 400 | bad input | `VideoErrorBody` with code `invalid` |
+| 400 | bad input, including an `endCardContact` that is not one contact or does not fit one line of the end card | `VideoErrorBody` with code `invalid` |
 | 404 | not found or no access (one body for both) | `VideoErrorBody` with code `not_found` |
 | 503 | no provider configured | code `not_configured` |
 | 503 | no storage | code `storage` |
@@ -104,8 +112,8 @@ The routes return these statuses:
 
 1. flag
 2. auth and verified email
-3. body
-4. brand access
+3. body (the end-card contact's shape included)
+4. brand access, then the end-card contact's fit in the brand's face (product only)
 5. provider configured (product only)
 6. storage
 7. quota (product only)
