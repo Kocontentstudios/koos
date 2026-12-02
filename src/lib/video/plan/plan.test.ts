@@ -101,6 +101,22 @@ describe("planVideo", () => {
     expect(result.plan.cta).toBe("Order yours");
   });
 
+  it("asks for a shorter rewrite when the motion prompt exceeds the limit", async () => {
+    const { ask, calls } = scripted(
+      answer({
+        motionPrompt: "Slow camera orbit around the whole jar. ".repeat(40),
+      }),
+      answer(),
+    );
+    const result = await planVideo(
+      { context, aspect: "1:1", durationS: 8, image },
+      { ask, fit: fitByChars() },
+    );
+    expect(calls[1].prompt).toContain("Rewrite motionPrompt in 60 to 90 words");
+    expect(result.repaired).toBe(true);
+    expect(result.problems).toEqual([]);
+  });
+
   it("refuses with the problems left when the repair still fails", async () => {
     const { ask, calls } = scripted(
       answer({ headline: "Now only ₦4,000 a jar" }),

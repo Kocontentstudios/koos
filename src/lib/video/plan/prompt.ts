@@ -73,7 +73,7 @@ export function buildVideoPlanPrompt({
       ? "The attached photo is the product. The clip starts from it."
       : "There is no product photo: the clip is filmed from your words alone, so describe the product plainly.",
     `Format: ${ASPECT_WORDS[aspect]}, ${durationS} seconds, with the model's own ambient sound.`,
-    `"motionPrompt": at most ${VIDEO_LIMITS.motionPromptChars} characters. One continuous shot: a slow, smooth camera move (push-in, orbit or glide) on the product in soft, premium light, a believable setting, and gentle motion around it (steam, condensation, fabric, light sweep). The product stays whole and in frame for all ${durationS} seconds.`,
+    `"motionPrompt": at most ${VIDEO_LIMITS.motionPromptChars} characters. Aim for 60 to 90 words. One continuous shot: a slow, smooth camera move (push-in, orbit or glide) on the product in soft, premium light, a believable setting, and gentle motion around it (steam, condensation, fabric, light sweep). The product stays whole and in frame for all ${durationS} seconds.`,
     `"negativePrompt": at most ${VIDEO_LIMITS.negativePromptChars} characters, comma-separated things the clip must not show.`,
     `"headline": the lower third over the first 2.5 seconds. At most ${VIDEO_LIMITS.headlineWords} words and ${VIDEO_LIMITS.headlineChars} characters, no full stop, no contact. Name the product or what it does for the buyer, in the brief's words where it has them.`,
     `"cta": the end card's action, at most ${endCardCtaChars(aspect)} characters, no full stop, no contact and no channel. Use the action the brief asks the buyer to take, with its verb ("Order yours today", "Book your table"); if the brief names no action, a plain invitation ("Shop now"). ${contactLine ? `The end card prints "${contactLine}" on its own line under your CTA, so the CTA must not repeat where to go: write "Order now", never "Order on WhatsApp".` : 'The CTA must not say where to go: write "Order now", never "Order on WhatsApp".'}`,
@@ -92,6 +92,14 @@ export function buildVideoPlanRepairPrompt(
   return [
     "Your plan broke these rules. Fix exactly these and keep everything else as it was:",
     problems.map((p) => `- ${p.detail}`).join("\n"),
+    ...(problems.some(
+      (problem) =>
+        problem.field === "motionPrompt" && problem.rule === "copy-length",
+    )
+      ? [
+          "Rewrite motionPrompt in 60 to 90 words. Keep the product identity, camera move, light, and motion. Cut redundant phrasing and extra scene directions.",
+        ]
+      : []),
     `Your plan was:\n${JSON.stringify(
       {
         motionPrompt: plan.motionPrompt,
