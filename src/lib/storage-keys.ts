@@ -20,6 +20,9 @@ export const STORAGE_PREFIXES = {
      reference-images, which are style references the model looks at; these
      are drawn into the design itself. */
   designImages: "design-images",
+  /* KO video (PR 2): the provider's raw clip, the branded mp4 and its poster,
+     under videos/{brandId}/{videoId}/ (src/lib/video/contract.ts). */
+  videos: "videos",
 } as const;
 
 export type StoragePrefix =

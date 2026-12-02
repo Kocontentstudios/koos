@@ -30,6 +30,11 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
+  /* KO video plays and downloads from signed R2 GET URLs on the same
+     bucket host the uploads PUT to (or the public domain). Without its own
+     media-src, <video> falls back to default-src 'self' and every player
+     would break the day this policy is enforced. */
+  `media-src 'self' blob:${r2UploadOrigin ? ` ${r2UploadOrigin}` : ""}${r2Host ? ` https://${r2Host}` : ""}`,
   `connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com${r2UploadOrigin ? ` ${r2UploadOrigin}` : ""}`,
   "upgrade-insecure-requests",
 ].join("; ");
@@ -59,6 +64,27 @@ const RENDER_FILES = [
   "./node_modules/next/dist/compiled/@vercel/og/**",
 ];
 
+/* KO video spawns ffmpeg and ffprobe from a path (src/lib/video/compose/
+   binaries.mjs), which the tracer cannot follow, so they are listed for
+   every route that composes: the job poll, where clips and slideshows are
+   finished, and the generate route, whose after() starts a slideshow. The
+   glob takes whichever @ffprobe-installer platform package pnpm installed.
+   scripts/check-build-output.mjs fails the build if either goes missing. */
+const VIDEO_BINARY_FILES = [
+  "./node_modules/ffmpeg-static/ffmpeg",
+  "./node_modules/@ffprobe-installer/*/ffprobe",
+];
+const COMPOSE_FILES = [...RENDER_FILES, ...VIDEO_BINARY_FILES];
+
+/* The keys are globs matched against the route, so a dynamic segment's
+   brackets are a character class: "/api/jobs/[id]" matched no route under
+   Turbopack 16.4.1 and its includes were silently dropped (next/og.js was
+   missing from that route's trace). Escaped, they match the literal
+   segment, as the Next docs show for [[...slug]]. */
+function routeKey(route: string): string {
+  return route.replace(/[[\]]/g, "\\$&");
+}
+
 const nextConfig: NextConfig = {
   serverExternalPackages: ["postgres", "@node-rs/argon2"],
   /* scripts/fetch-fonts.mjs vendors these before the build, but fonts.ts reads
@@ -70,9 +96,14 @@ const nextConfig: NextConfig = {
      The render worker (satori-pool.ts) is started from a file path at run
      time too, so it is listed for the same reason. */
   outputFileTracingIncludes: {
-    "/api/design/generate": RENDER_FILES,
-    "/api/design/generations/[id]/regenerate-frame": RENDER_FILES,
-    "/api/jobs/[id]": RENDER_FILES,
+    [routeKey("/api/design/generate")]: RENDER_FILES,
+    [routeKey("/api/design/generations/[id]/regenerate-frame")]: RENDER_FILES,
+    [routeKey("/api/jobs/[id]")]: COMPOSE_FILES,
+    [routeKey("/api/video/generate")]: COMPOSE_FILES,
+    /* The gallery bundles the job wiring for its sweep, which reaches the
+       satori measurer the end-card contact is checked with; it never
+       composes, so it carries no binaries. */
+    [routeKey("/api/video/generations")]: RENDER_FILES,
   },
   images: {
     remotePatterns: r2Host ? [{ protocol: "https", hostname: r2Host }] : [],

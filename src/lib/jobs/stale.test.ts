@@ -7,6 +7,7 @@ import {
   isRegenerateFrameJobInput,
   isResumableJob,
   isSequenceJobInput,
+  isVideoJobInput,
   MAX_RESUMES,
   resolveStaleAction,
   resumeCountFrom,
@@ -196,5 +197,50 @@ describe("resumable design jobs", () => {
         NOW,
       ),
     ).toBe("fail");
+  });
+});
+
+/* KO video (PR 2): a video job parks its provider operation and is moved
+   on by each poll, so it resumes like a set. */
+describe("video jobs", () => {
+  const videoInput = {
+    video: {
+      kind: "product",
+      videoId: "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a",
+      aspect: "9:16",
+    },
+  };
+
+  it("are told by the video key in their input", () => {
+    expect(isVideoJobInput(videoInput)).toBe(true);
+    expect(isVideoJobInput({ video: {} })).toBe(false);
+    expect(isVideoJobInput({ sequence: { frames: 3 } })).toBe(false);
+    expect(isVideoJobInput(null)).toBe(false);
+  });
+
+  it("are resumable only with that input", () => {
+    expect(isResumableJob({ kind: "video_render", input: videoInput })).toBe(
+      true,
+    );
+    expect(isResumableJob({ kind: "video_render", input: {} })).toBe(false);
+    expect(isResumableJob({ kind: "design_render", input: videoInput })).toBe(
+      false,
+    );
+  });
+
+  it("use the resumable stale window, so a dead slice resumes within 75s", () => {
+    expect(staleMsFor("video_render", true)).toBe(CALENDAR_STALE_MS);
+    expect(
+      resolveStaleAction(
+        {
+          kind: "video_render",
+          status: "running",
+          updatedAt: new Date(NOW - CALENDAR_STALE_MS - 1),
+          resumeCount: 0,
+          resumable: true,
+        },
+        NOW,
+      ),
+    ).toBe("resume");
   });
 });

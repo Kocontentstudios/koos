@@ -182,8 +182,27 @@ const RENDER_WORKER_DEPS = [
   "./node_modules/next/dist/server/og/**",
   "./node_modules/next/dist/compiled/@vercel/og/**",
 ];
-const WORKER_FILES = new Set([RENDER_WORKER, ...RENDER_WORKER_DEPS]);
-const allIncludes = nextConfig.outputFileTracingIncludes ?? {};
+/* KO video's ffmpeg and ffprobe ride on the same keys; they are run-time
+   files like the worker, checked by check-build-output.test.mjs. */
+const VIDEO_BINARY_FILES = new Set([
+  "./node_modules/ffmpeg-static/ffmpeg",
+  "./node_modules/@ffprobe-installer/*/ffprobe",
+]);
+const WORKER_FILES = new Set([
+  RENDER_WORKER,
+  ...RENDER_WORKER_DEPS,
+  ...VIDEO_BINARY_FILES,
+]);
+/* The keys are route globs, so next.config.ts escapes a dynamic segment's
+   brackets ("/api/jobs/\\[id\\]"); unescaped, Turbopack read [id] as a
+   character class and dropped the route's includes. Compared here as the
+   route paths they match. */
+const routeOfKey = (key) => key.replace(/\\([[\]])/g, "$1");
+const allIncludes = Object.fromEntries(
+  Object.entries(nextConfig.outputFileTracingIncludes ?? {}).map(
+    ([key, globs]) => [routeOfKey(key), globs],
+  ),
+);
 const includes = Object.fromEntries(
   Object.entries(allIncludes).map(([route, globs]) => [
     route,

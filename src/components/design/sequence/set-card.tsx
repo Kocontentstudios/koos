@@ -108,12 +108,16 @@ export function SetCard({
   set,
   onOpen,
   canRetry = true,
+  footer,
 }: {
   set: DesignSet;
   onOpen: (set: DesignSet) => void;
   /** FEATURE_MULTI_FRAME, from the server. Off, a frame cannot be
    *  regenerated, so the card never promises a retry. */
   canRetry?: boolean;
+  /** An action under the card ("Turn into video"). Beside the card's
+   *  button, never inside it: a button cannot hold another. */
+  footer?: React.ReactNode;
 }) {
   const [hovered, setHovered] = useState(false);
   /* Set on error too: a broken cover must not leave the skeleton claiming
@@ -146,7 +150,7 @@ export function SetCard({
         ? `. ${broken} didn't render`
         : "";
 
-  return (
+  const card = (
     <button
       type="button"
       onClick={() => onOpen(set)}
@@ -215,5 +219,12 @@ export function SetCard({
         ) : null}
       </span>
     </button>
+  );
+  if (!footer) return card;
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      {card}
+      {footer}
+    </div>
   );
 }
